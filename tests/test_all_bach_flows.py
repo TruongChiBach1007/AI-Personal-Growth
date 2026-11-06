@@ -2,6 +2,8 @@ import io
 from datetime import date, timedelta
 from fastapi.testclient import TestClient
 from app.main import app
+from app.core.db import init_db
+init_db()
 
 client = TestClient(app)
 
