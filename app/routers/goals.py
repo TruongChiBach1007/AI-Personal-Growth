@@ -9,7 +9,7 @@ from app.schemas import APIResponse, GoalCreateRequest, GoalReviseRequest
 from app.services.planner import decompose_goal_python
 from app.services.progress import get_Goal_Tree_Nested, build_task_lineage_breadcrumb
 
-router = APIRouter(tags=["3. Goals, Lock/Revise & Dashboard"])
+router = APIRouter(tags=["3. Goals, Lock/Revise & Catalog Dashboard"])
 
 @router.post("/goals", response_model=APIResponse)
 def create_and_decompose_goal(
@@ -47,7 +47,6 @@ def lock_goal_plan(
     goal.is_locked = True
     session.add(goal)
 
-    # Khóa toàn bộ goal con
     children = session.exec(select(Goal).where(Goal.user_id == current_user.id, Goal.parent_id == goal.id)).all()
     for c in children:
         c.is_locked = True
@@ -67,7 +66,7 @@ def lock_goal_plan(
         "goal_id": goal.id,
         "is_locked": goal.is_locked,
         "version": goal.version,
-        "message": "Đã khóa mục tiêu năm và lưu phiên bản gốc vào Plan_Revisions."
+        "message": "Đã khóa mục tiêu và lưu phiên bản gốc vào Plan_Revisions."
     })
 
 @router.put("/goals/{goal_id}", response_model=APIResponse)
@@ -88,6 +87,7 @@ def update_unlocked_goal(
     goal.title = payload.title
     goal.target_value = payload.target_value
     goal.deadline = payload.deadline
+    goal.is_hard_habit = payload.is_hard_habit
     session.add(goal)
     session.commit()
     return APIResponse(data={"goal_id": goal.id, "title": goal.title})
@@ -162,26 +162,54 @@ def get_dashboard(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
+    """
+    Dashboard thông minh:
+    - Sắp xếp mọi nhiệm vụ hôm nay theo thứ tự ưu tiên: Hard Habit (is_hard_habit=True, priority_rank=1) LUÔN HIỆN LÊN ĐẦU.
+    - Nhóm nhiệm vụ theo từng mục Catalog (tasks_by_catalog) với Hard Habit được ghim trên cùng của Catalog đó.
+    """
     today_tasks = session.exec(
         select(Task).where(Task.user_id == current_user.id, Task.due_date == target_date)
     ).all()
 
+    # Sắp xếp: Hard Habit (True -> 0, False -> 1), sau đó theo priority_rank (1 -> 2 -> 3), rồi theo id
+    today_tasks_sorted = sorted(
+        today_tasks,
+        key=lambda x: (0 if x.is_hard_habit else 1, x.priority_rank, x.id or 0)
+    )
+
     tasks_with_lineage = []
-    for t in today_tasks:
-        tasks_with_lineage.append({
+    catalog_tasks_map: dict[int, list[dict]] = {}
+
+    for t in today_tasks_sorted:
+        breadcrumb = build_task_lineage_breadcrumb(session, t)
+        pillar_node = next((b for b in breadcrumb if b.get("type") == "pillar"), None)
+        cat_id = pillar_node["id"] if pillar_node else 1
+        cat_name = pillar_node["title"] if pillar_node else "Danh mục chung"
+
+        item_dict = {
             "id": t.id,
             "title": t.title,
             "due_date": str(t.due_date),
             "status": t.status,
+            "is_hard_habit": t.is_hard_habit,
+            "priority_rank": t.priority_rank,
+            "pinned_badge": "📌 HARD HABIT (BẮT BUỘC)" if t.is_hard_habit else None,
             "target_value": t.target_value,
             "completed_value": t.completed_value,
             "unit": t.unit,
+            "estimated_minutes": t.estimated_minutes,
             "requires_evidence": t.requires_evidence,
-            "lineage_breadcrumb": build_task_lineage_breadcrumb(session, t)
-        })
+            "catalog_id": cat_id,
+            "catalog_name": cat_name,
+            "lineage_breadcrumb": breadcrumb
+        }
+        tasks_with_lineage.append(item_dict)
+        catalog_tasks_map.setdefault(cat_id, []).append(item_dict)
 
     pillars = session.exec(select(Pillar).where((Pillar.user_id == None) | (Pillar.user_id == current_user.id))).all()
     pillar_progress = []
+    tasks_by_catalog = []
+
     for p in pillars:
         y_goals = session.exec(
             select(Goal).where(
@@ -195,15 +223,26 @@ def get_dashboard(
             avg_pct = round(sum(pcts) / len(pcts), 1)
         else:
             avg_pct = 0.0
+
+        cat_tasks = catalog_tasks_map.get(p.id, [])
         pillar_progress.append({
             "pillar_id": p.id,
             "pillar_name": p.name,
             "goals_count": len(y_goals),
-            "progress_percent": avg_pct
+            "progress_percent": avg_pct,
+            "hard_habits_today_count": sum(1 for ct in cat_tasks if ct["is_hard_habit"])
+        })
+        tasks_by_catalog.append({
+            "catalog_id": p.id,
+            "catalog_name": p.name,
+            "pinned_hard_habits": [ct for ct in cat_tasks if ct["is_hard_habit"]],
+            "regular_tasks": [ct for ct in cat_tasks if not ct["is_hard_habit"]],
+            "all_sorted_tasks": cat_tasks
         })
 
     return APIResponse(data={
         "date": str(target_date),
         "today_tasks": tasks_with_lineage,
+        "tasks_by_catalog": tasks_by_catalog,
         "pillar_progress": pillar_progress
     })

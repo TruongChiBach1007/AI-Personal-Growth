@@ -21,10 +21,10 @@ class User(SQLModel, table=True):
 class Pillar(SQLModel, table=True):
     __tablename__ = "pillars"
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: Optional[int] = Field(default=None, index=True)  # None = mặc định hệ thống
+    user_id: Optional[int] = Field(default=None, index=True)  # None = Catalog mặc định hệ thống, có user_id = Catalog tự tạo
     code: str
     name: str
-    description: str
+    description: str = Field(default="Danh mục phân loại mục tiêu (Catalog)")
 
 class LifeAudit(SQLModel, table=True):
     __tablename__ = "life_audits"
@@ -45,18 +45,20 @@ class Goal(SQLModel, table=True):
     parent_id: Optional[int] = Field(default=None, index=True, foreign_key="goals.id")
     title: str
     description: str = Field(default="")
-    level: str = Field(default="year", index=True)  # year | month | week | day
+    level: str = Field(default="year", index=True)  # year | month | week | day | sprint
     goal_type: str = Field(default="measurable")    # measurable | project | habit
     target_value: float = Field(default=100.0)
     current_value: float = Field(default=0.0)
     unit: str = Field(default="percent")
     frequency_per_week: Optional[int] = Field(default=None)
+    is_hard_habit: bool = Field(default=False, index=True)  # True = Cố định bắt buộc làm, ghim lên đầu Catalog, không bị cắt khi quá tải
+    daily_throughput_limit: Optional[float] = Field(default=None)  # VD: Tối đa 50 trang/ngày
     start_date: date = Field(default_factory=date.today)
     deadline: date = Field(default_factory=date.today)
     verification_level: str = Field(default="encouraged")  # required | encouraged | auto
     is_locked: bool = Field(default=False)
     version: int = Field(default=1)
-    status: str = Field(default="active")  # active | completed | delayed | paused
+    status: str = Field(default="active")  # active | completed | delayed | paused | throttled
     created_at: datetime = Field(default_factory=utc_now)
 
 class Milestone(SQLModel, table=True):
@@ -74,14 +76,16 @@ class Task(SQLModel, table=True):
     __tablename__ = "tasks"
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(index=True, foreign_key="users.id")
-    goal_id: int = Field(index=True, foreign_key="goals.id")  # Liên kết tới goal tuần/ngày
+    goal_id: int = Field(index=True, foreign_key="goals.id")  # Liên kết tới goal tuần/ngày/sprint
     title: str
     due_date: date = Field(index=True, default_factory=date.today)
     estimated_minutes: int = Field(default=60)
     target_value: float = Field(default=1.0)
     completed_value: float = Field(default=0.0)
     unit: str = Field(default="task")
-    status: str = Field(default="pending", index=True)  # pending | completed | missed | delayed
+    is_hard_habit: bool = Field(default=False, index=True)  # Ghim đầu bảng trong ngày và trong Catalog
+    priority_rank: int = Field(default=2, index=True)       # 1 = Hard Habit (Bắt buộc/Pinned), 2 = Sprint/Project, 3 = Elastic/Mềm
+    status: str = Field(default="pending", index=True)      # pending | completed | missed | delayed | throttled
     incomplete_reason_type: Optional[str] = Field(default=None)  # unwilling | no_time | unable
     incomplete_reason_note: Optional[str] = Field(default=None)
     requires_evidence: bool = Field(default=False)

@@ -1,21 +1,29 @@
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlmodel import Session, select
+from sqlmodel import Session
 from app.core.db import get_session
 from app.core.security import get_current_user
-from app.models import User, Goal, Task
+from app.models import User, Goal
 from app.schemas import (
     APIResponse,
     PlannerDraftRequest,
     PlannerConfirmRequest,
     GoalCreateRequest,
     ReplanRequest,
-    WeeklyMetricsInput
+    WeeklyMetricsInput,
+    AdaptiveItemWorkloadRequest,
+    InjectAdhocProjectRequest,
 )
-from app.services.planner import generate_ai_plan_draft, decompose_goal_python, generate_weekly_review_commentary
+from app.services.planner import (
+    generate_ai_plan_draft,
+    decompose_goal_python,
+    generate_weekly_review_commentary,
+    adapt_goal_for_heavy_item,
+    inject_adhoc_project_with_rebalancing,
+)
 from app.services.capacity import check_user_capacity
 
-router = APIRouter(prefix="/planner", tags=["5. AI Planner, Replan & Review AI"])
+router = APIRouter(prefix="/planner", tags=["5. AI Adaptive Planner, Book Pacing & 30-Day Project Injection"])
 
 @router.post("/draft", response_model=APIResponse)
 def create_planner_draft(
@@ -23,10 +31,6 @@ def create_planner_draft(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
-    """
-    Bước 1: Sinh bản nháp bằng AI (có câu hỏi làm rõ, giả định, milestone) + kiểm tra Capacity.
-    KHÔNG ghi vào Database cho đến khi người dùng gọi /planner/confirm.
-    """
     draft, engine_used = generate_ai_plan_draft(payload, current_user)
     est_daily_minutes = draft.daily_sample_tasks[0].get("estimated_minutes", 45) if draft.daily_sample_tasks else 45
     capacity_check = check_user_capacity(
@@ -48,9 +52,6 @@ def confirm_and_save_plan(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
-    """
-    Bước 2: Người dùng đã xem, sửa và duyệt bản nháp -> Lưu chính thức vào Database.
-    """
     d = payload.confirmed_draft
     create_req = GoalCreateRequest(
         pillar_id=payload.pillar_id,
@@ -60,6 +61,8 @@ def confirm_and_save_plan(
         target_value=d.target_value,
         unit=d.unit,
         frequency_per_week=d.frequency_per_week,
+        is_hard_habit=d.is_hard_habit,
+        daily_throughput_limit=d.daily_throughput_limit,
         start_date=payload.start_date,
         deadline=payload.deadline,
         verification_level=payload.verification_level,
@@ -71,16 +74,42 @@ def confirm_and_save_plan(
         "plan_summary": saved
     })
 
+@router.post("/adapt-item-workload", response_model=APIResponse)
+def adapt_heavy_item_workload_endpoint(
+    payload: AdaptiveItemWorkloadRequest,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    [TÍNH NĂNG MỚI 1] Xử lý bài toán 'Mục tiêu 1 quyển/tuần nhưng gặp quyển 1.000 trang, mỗi ngày chỉ đọc được 50 trang':
+    - Tự động tính số ngày thực tế cần đọc (VD: 1000 / 50 = 20 ngày làm việc).
+    - Tự động giãn lịch cuốn sách ra nhiều tuần (không ép đọc quá 50 trang/ngày).
+    - Quy đổi cuốn 1.000 trang tương đương 3.33 quyển chuẩn (300 trang/quyển) để không bị tính là trễ hạn mục tiêu tháng.
+    """
+    result = adapt_goal_for_heavy_item(session, current_user, payload)
+    return APIResponse(data=result)
+
+@router.post("/inject-project", response_model=APIResponse)
+def inject_adhoc_project_endpoint(
+    payload: InjectAdhocProjectRequest,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    [TÍNH NĂNG MỚI 2] Xử lý bài toán 'Chèn dự án lập trình đột xuất deadline 30 ngày vào lịch đang chạy':
+    - Cho phép thêm dự án ngắn hạn vào bất kỳ lúc nào, AI tự phân rã thành 4 pha kỹ thuật và chia việc từng ngày trong 30 ngày.
+    - Bảo vệ 100% các Hard Habit (như tập Gym 5 buổi/tuần vẫn ghim lên đầu).
+    - Tự động giảm nhẹ khối lượng các mục tiêu mềm (Elastic Goals) trong 30 ngày đó để không bị cháy lịch.
+    """
+    result = inject_adhoc_project_with_rebalancing(session, current_user, payload)
+    return APIResponse(data=result)
+
 @router.post("/replan", response_model=APIResponse)
 def suggest_recovery_replan(
     payload: ReplanRequest,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
-    """
-    Đề xuất kế hoạch bù khi nghỉ/trễ hạn.
-    TUYỆT ĐỐI KHÔNG tự động dồn toàn bộ khối lượng sang ngày hôm sau.
-    """
     goal = session.get(Goal, payload.goal_id)
     if not goal or goal.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy mục tiêu")
@@ -103,7 +132,7 @@ def suggest_recovery_replan(
         {
             "strategy": "reprioritize",
             "title": "Phương án 3: Đổi thứ tự ưu tiên",
-            "description": "Tạm dừng các nhiệm vụ thuộc nhóm 'Phát triển' (Develop) trong tuần này để dành trọn thời gian phục hồi mục tiêu Trọng tâm.",
+            "description": "Tạm dừng các nhiệm vụ mềm trong tuần này, chỉ giữ lại các nhiệm vụ Hard Habit bắt buộc.",
             "new_target_value": goal.target_value,
             "new_deadline": str(goal.deadline)
         }

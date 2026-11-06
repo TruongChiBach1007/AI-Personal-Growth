@@ -23,7 +23,12 @@ class UserProfileUpdate(BaseModel):
     free_hours_per_day: Optional[float] = Field(default=3.0, ge=0.5, le=16.0)
     rest_days: Optional[list[int]] = Field(default=[6], description="0=Thứ 2 ... 6=Chủ nhật")
 
-# --- LIFE AUDIT ---
+# --- CATALOG (PILLARS) & LIFE AUDIT ---
+class CatalogCreateRequest(BaseModel):
+    code: str = Field(description="Mã danh mục, vd: coding, reading, gym")
+    name: str = Field(description="Tên danh mục hiển thị")
+    description: str = "Danh mục mục tiêu cá nhân hóa"
+
 class PillarAuditItemInput(BaseModel):
     pillar_id: int
     score: int = Field(ge=1, le=10)
@@ -43,13 +48,21 @@ class MilestoneInput(BaseModel):
     deadline_offset_days: int = 7
 
 class GoalCreateRequest(BaseModel):
-    pillar_id: int
+    pillar_id: int = Field(description="ID danh mục Catalog (4 danh mục sẵn có hoặc tự tạo)")
     title: str
     description: str = ""
     goal_type: Literal["measurable", "project", "habit"]
     target_value: float = Field(gt=0)
     unit: str = "quyển"
     frequency_per_week: Optional[int] = Field(default=3, ge=1, le=7)
+    is_hard_habit: bool = Field(
+        default=False,
+        description="Nếu True: Đánh dấu là việc bắt buộc phải làm trong ngày, ghim lên đầu Catalog và bảo vệ không bị cắt giảm khi chèn dự án mới"
+    )
+    daily_throughput_limit: Optional[float] = Field(
+        default=None,
+        description="Năng lực thực thi tối đa mỗi ngày (VD: đọc tối đa 50 trang/ngày)"
+    )
     start_date: date = Field(default_factory=date.today)
     deadline: date
     verification_level: Literal["required", "encouraged", "auto"] = "encouraged"
@@ -67,10 +80,12 @@ class TaskProgressUpdateRequest(BaseModel):
     incomplete_reason_type: Optional[Literal["unwilling", "no_time", "unable"]] = None
     incomplete_reason_note: Optional[str] = None
 
-# --- AI PLANNER ---
+# --- AI PLANNER & ADAPTIVE PERSONALIZATION ---
 class PlannerDraftRequest(BaseModel):
     pillar_id: int
     raw_goal_statement: str = Field(description="Mục tiêu nhập bằng lời tự nhiên")
+    is_hard_habit: bool = False
+    daily_throughput_limit: Optional[float] = None
     start_date: date = Field(default_factory=date.today)
     deadline: date
     user_answers: Optional[dict[str, str]] = None
@@ -81,6 +96,8 @@ class AIPlanDraftSchema(BaseModel):
     target_value: float
     unit: str
     frequency_per_week: Optional[int] = None
+    is_hard_habit: bool = False
+    daily_throughput_limit: Optional[float] = None
     needs_clarification: bool = False
     clarifying_questions: list[str] = Field(default_factory=list, max_length=3)
     assumptions: list[str] = Field(default_factory=list)
@@ -96,6 +113,34 @@ class PlannerConfirmRequest(BaseModel):
     deadline: date
     verification_level: Literal["required", "encouraged", "auto"] = "encouraged"
     confirmed_draft: AIPlanDraftSchema
+
+class AdaptiveItemWorkloadRequest(BaseModel):
+    """
+    Bài toán 1: Mục tiêu là '1 quyển sách/tuần' nhưng tuần này mua phải quyển 1.000 trang,
+    trong khi năng lực mỗi ngày chỉ đọc được 50 trang.
+    """
+    goal_id: int = Field(description="ID mục tiêu gốc (VD: Đọc 48 quyển sách/năm)")
+    item_title: str = Field(description="Tên thực thể cụ thể tuần này (VD: Sách Clean Code 1000 trang)")
+    actual_workload: float = Field(gt=0, description="Khối lượng thực tế của cuốn sách/công việc (VD: 1000 trang)")
+    workload_unit: str = Field(default="trang")
+    daily_capacity: float = Field(gt=0, description="Năng lực thực thi mỗi ngày của người dùng (VD: 50 trang/ngày)")
+    standard_unit_equivalent: float = Field(default=300.0, description="Khối lượng chuẩn của 1 đơn vị mục tiêu (VD: 1 quyển trung bình = 300 trang)")
+    start_date: date = Field(default_factory=date.today)
+
+class InjectAdhocProjectRequest(BaseModel):
+    """
+    Bài toán 2: Đang chạy lịch bình thường thì phát sinh 1 dự án lập trình deadline 30 ngày.
+    Hệ thống chèn vào lịch, phân rã theo ngày, GIỮ NGUYÊN Hard Habits (vd Gym 5b/tuần) và tự động giảm nhẹ các việc mềm.
+    """
+    pillar_id: int = Field(description="Catalog gắn dự án (VD: 1 - Tài chính/Sự nghiệp hoặc Catalog Lập trình)")
+    project_title: str = Field(description="Tên dự án đột xuất, VD: Dự án lập trình Web trong 30 ngày")
+    total_estimated_hours: float = Field(default=45.0, gt=0, description="Tổng số giờ ước tính hoàn thành dự án")
+    start_date: date = Field(default_factory=date.today)
+    deadline_days: int = Field(default=30, ge=3, le=180, description="Số ngày deadline (VD: 30 ngày)")
+    auto_throttle_elastic_tasks: bool = Field(
+        default=True,
+        description="Tự động giảm nhẹ các nhiệm vụ mềm (không phải Hard Habit) trong suốt thời gian chạy dự án nếu vượt giờ rảnh"
+    )
 
 class ReplanRequest(BaseModel):
     goal_id: int
@@ -122,5 +167,5 @@ class WeeklyMetricsInput(BaseModel):
     completion_rate: float
     delayed_milestones_count: int
     evidence_coverage_rate: float
-    reasons_breakdown: dict[str, int]  # unwilling, no_time, unable
+    reasons_breakdown: dict[str, int]
     pillar_progress: dict[str, float]

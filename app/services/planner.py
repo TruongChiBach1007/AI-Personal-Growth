@@ -3,15 +3,23 @@ import math
 import logging
 from datetime import date, timedelta
 from typing import Any
-from sqlmodel import Session
+from sqlmodel import Session, select
 from app.core.config import settings
 from app.models import Goal, Task, Milestone, User
-from app.schemas import GoalCreateRequest, PlannerDraftRequest, AIPlanDraftSchema, MilestoneInput, WeeklyMetricsInput
+from app.schemas import (
+    GoalCreateRequest,
+    PlannerDraftRequest,
+    AIPlanDraftSchema,
+    MilestoneInput,
+    WeeklyMetricsInput,
+    AdaptiveItemWorkloadRequest,
+    InjectAdhocProjectRequest,
+)
 
 logger = logging.getLogger(__name__)
 
 # ==========================================================
-# 1. THUẬT TOÁN PYTHON THUẦN (Dùng cho Ngày 7-11 & Fallback AI)
+# 1. THUẬT TOÁN PYTHON THUẦN & HỖ TRỢ HARD HABIT / THROUGHPUT
 # ==========================================================
 def get_available_workdays(start_date: date, end_date: date, rest_days: list[int]) -> list[date]:
     days = []
@@ -29,8 +37,10 @@ def decompose_goal_python(
 ) -> dict[str, Any]:
     rest_days = json.loads(user.rest_days_json or "[6]")
     requires_ev = (req.verification_level == "required")
+    # Hard Habit được ưu tiên rank 1 (ghim lên đầu Catalog & Dashboard), Project rank 2, Measurable/Elastic rank 3
+    default_rank = 1 if req.is_hard_habit else (2 if req.goal_type == "project" else 3)
 
-    # 1. Tạo Goal gốc (Level: Year)
+    # 1. Tạo Goal gốc (Level: Year hoặc Sprint)
     year_goal = Goal(
         user_id=user.id,
         pillar_id=req.pillar_id,
@@ -42,6 +52,8 @@ def decompose_goal_python(
         target_value=req.target_value,
         unit=req.unit,
         frequency_per_week=req.frequency_per_week,
+        is_hard_habit=req.is_hard_habit,
+        daily_throughput_limit=req.daily_throughput_limit,
         start_date=req.start_date,
         deadline=req.deadline,
         verification_level=req.verification_level,
@@ -59,7 +71,6 @@ def decompose_goal_python(
     num_months = max(1, min(12, math.ceil(total_days / 30)))
 
     if req.goal_type == "measurable":
-        # Chia đều khối lượng theo tháng -> tuần -> ngày làm việc khả dụng (xử lý số dư)
         monthly_val = round(req.target_value / num_months, 2)
         for m in range(num_months):
             m_start = req.start_date + timedelta(days=m * 30)
@@ -75,6 +86,8 @@ def decompose_goal_python(
                 goal_type="measurable",
                 target_value=monthly_val,
                 unit=req.unit,
+                is_hard_habit=req.is_hard_habit,
+                daily_throughput_limit=req.daily_throughput_limit,
                 start_date=m_start,
                 deadline=m_end,
                 verification_level=req.verification_level
@@ -83,7 +96,6 @@ def decompose_goal_python(
             session.flush()
             created_months.append(m_goal)
 
-            # Chia 4 tuần trong tháng
             weekly_val = round(monthly_val / 4, 2)
             for w in range(4):
                 w_start = m_start + timedelta(days=w * 7)
@@ -99,6 +111,8 @@ def decompose_goal_python(
                     goal_type="measurable",
                     target_value=weekly_val,
                     unit=req.unit,
+                    is_hard_habit=req.is_hard_habit,
+                    daily_throughput_limit=req.daily_throughput_limit,
                     start_date=w_start,
                     deadline=w_end,
                     verification_level=req.verification_level
@@ -107,28 +121,30 @@ def decompose_goal_python(
                 session.flush()
                 created_weeks.append(w_goal)
 
-                # Sinh task ngày cho 2 tuần đầu tiên để DB gọn và dễ demo, hoặc toàn bộ nếu ngắn hạn
                 if m == 0 and w < 2:
-                    workdays = get_available_workdays(w_start, w_end, rest_days)
-                    if not workdays:
-                        workdays = [w_start]
+                    workdays = get_available_workdays(w_start, w_end, rest_days) or [w_start]
                     daily_val = round(weekly_val / len(workdays), 2)
+                    if req.daily_throughput_limit and daily_val > req.daily_throughput_limit:
+                        daily_val = req.daily_throughput_limit
                     for d in workdays:
+                        prefix = "📌 [BẮT BUỘC] " if req.is_hard_habit else ""
                         t = Task(
                             user_id=user.id,
                             goal_id=w_goal.id,
-                            title=f"{req.title} - Hoàn thành {daily_val} {req.unit}",
+                            title=f"{prefix}{req.title} - Hoàn thành {daily_val} {req.unit}",
                             due_date=d,
                             estimated_minutes=45,
                             target_value=daily_val,
                             unit=req.unit,
+                            is_hard_habit=req.is_hard_habit,
+                            priority_rank=default_rank,
                             requires_evidence=requires_ev
                         )
                         session.add(t)
                         created_tasks.append(t)
 
     elif req.goal_type == "habit":
-        freq = req.frequency_per_week or 3
+        freq = req.frequency_per_week or 5
         for m in range(num_months):
             m_start = req.start_date + timedelta(days=m * 30)
             m_end = min(req.deadline, m_start + timedelta(days=29))
@@ -144,6 +160,7 @@ def decompose_goal_python(
                 target_value=float(freq * 4),
                 unit="buổi",
                 frequency_per_week=freq,
+                is_hard_habit=req.is_hard_habit,
                 start_date=m_start,
                 deadline=m_end,
                 verification_level=req.verification_level
@@ -167,6 +184,7 @@ def decompose_goal_python(
                     target_value=float(freq),
                     unit="buổi",
                     frequency_per_week=freq,
+                    is_hard_habit=req.is_hard_habit,
                     start_date=w_start,
                     deadline=w_end,
                     verification_level=req.verification_level
@@ -176,20 +194,22 @@ def decompose_goal_python(
                 created_weeks.append(w_goal)
 
                 if m == 0 and w < 2:
-                    workdays = get_available_workdays(w_start, w_end, rest_days)
-                    # Chọn cách ngày (có ngày phục hồi)
-                    selected_days = workdays[::2][:freq]
-                    if len(selected_days) < freq:
+                    workdays = get_available_workdays(w_start, w_end, rest_days) or [w_start]
+                    selected_days = workdays[:freq] if freq >= 4 else workdays[::2][:freq]
+                    if len(selected_days) < min(freq, len(workdays)):
                         selected_days = workdays[:freq]
                     for d in selected_days:
+                        prefix = "📌 [HARD HABIT] " if req.is_hard_habit else ""
                         t = Task(
                             user_id=user.id,
                             goal_id=w_goal.id,
-                            title=f"Thực hiện thói quen: {req.title} (1 buổi)",
+                            title=f"{prefix}{req.title} (1 buổi)",
                             due_date=d,
                             estimated_minutes=60,
                             target_value=1.0,
                             unit="buổi",
+                            is_hard_habit=req.is_hard_habit,
+                            priority_rank=1 if req.is_hard_habit else 2,
                             requires_evidence=requires_ev
                         )
                         session.add(t)
@@ -210,6 +230,7 @@ def decompose_goal_python(
             goal_type="project",
             target_value=float(len(ms_list)),
             unit="milestone",
+            is_hard_habit=req.is_hard_habit,
             start_date=req.start_date,
             deadline=req.deadline,
             verification_level=req.verification_level
@@ -242,6 +263,7 @@ def decompose_goal_python(
                 goal_type="project",
                 target_value=1.0,
                 unit="milestone",
+                is_hard_habit=req.is_hard_habit,
                 start_date=req.start_date + timedelta(days=idx * 7),
                 deadline=ms_deadline,
                 verification_level=req.verification_level
@@ -258,6 +280,8 @@ def decompose_goal_python(
                 estimated_minutes=int(ms_in.estimated_hours * 60 / 3),
                 target_value=1.0,
                 unit="milestone",
+                is_hard_habit=req.is_hard_habit,
+                priority_rank=default_rank,
                 requires_evidence=requires_ev
             )
             session.add(t)
@@ -269,21 +293,247 @@ def decompose_goal_python(
         "year_goal_id": year_goal.id,
         "title": year_goal.title,
         "goal_type": year_goal.goal_type,
+        "is_hard_habit": year_goal.is_hard_habit,
         "months_created": len(created_months),
         "weeks_created": len(created_weeks),
         "sample_tasks_created": len(created_tasks)
     }
 
 # ==========================================================
-# 2. ĐỘNG CƠ AI PLANNER (Có Retry 2 lần + Fallback Python)
+# 2. GIẢI QUYẾT BÀI TOÁN 1: SÁCH 1.000 TRANG / NĂNG LỰC 50 TRANG/NGÀY
+# ==========================================================
+def adapt_goal_for_heavy_item(
+    session: Session,
+    user: User,
+    req: AdaptiveItemWorkloadRequest
+) -> dict[str, Any]:
+    """
+    Khi mục tiêu là '1 quyển/tuần' nhưng gặp cuốn sách dày 1.000 trang và user chỉ đọc được 50 trang/ngày:
+    1. Tính tổng số ngày làm việc thực tế cần thiết: ceil(1000 / 50) = 20 ngày làm việc (~3.3 tuần).
+    2. Tự động giãn tiến độ đọc cuốn sách này ra nhiều tuần theo đúng trần 50 trang/ngày (không ép đọc 143 trang/ngày).
+    3. Quy đổi tương đương (Equivalent Credit): Ghi nhận cuốn 1.000 trang tương đương 3.33 quyển sách chuẩn (300 trang/quyển)
+       để người dùng không bị báo trễ hạn mục tiêu tháng/năm một cách vô lý.
+    """
+    root_goal = session.get(Goal, req.goal_id)
+    rest_days = json.loads(user.rest_days_json or "[6]")
+
+    required_workdays = math.ceil(req.actual_workload / req.daily_capacity)
+    equivalent_units = round(req.actual_workload / req.standard_unit_equivalent, 2)
+
+    # Tạo 1 Goal con chuyên biệt cho cuốn sách/thực thể nặng này
+    item_goal = Goal(
+        user_id=user.id,
+        pillar_id=root_goal.pillar_id if root_goal else 2,
+        parent_id=root_goal.id if root_goal else None,
+        title=f"[Adaptive Pacing] {req.item_title} ({int(req.actual_workload)} {req.workload_unit} ~ {equivalent_units} {root_goal.unit if root_goal else 'quyển'})",
+        description=f"Tự động giãn lịch theo năng lực {req.daily_capacity} {req.workload_unit}/ngày. Quy đổi tương đương {equivalent_units} đơn vị chuẩn.",
+        level="week",
+        goal_type="measurable",
+        target_value=req.actual_workload,
+        unit=req.workload_unit,
+        daily_throughput_limit=req.daily_throughput_limit if hasattr(req, "daily_throughput_limit") else req.daily_capacity,
+        start_date=req.start_date,
+        deadline=req.start_date + timedelta(days=int(required_workdays * 1.2) + 2)
+    )
+    session.add(item_goal)
+    session.flush()
+
+    # Rải task từng ngày đúng bằng daily_capacity (50 trang/ngày), bỏ qua ngày nghỉ
+    remaining = req.actual_workload
+    curr_date = req.start_date
+    daily_tasks_created = []
+    page_cursor = 1
+
+    while remaining > 0:
+        if curr_date.weekday() not in rest_days:
+            chunk = min(remaining, req.daily_capacity)
+            end_page = int(page_cursor + chunk - 1)
+            t = Task(
+                user_id=user.id,
+                goal_id=item_goal.id,
+                title=f"Đọc '{req.item_title}': từ {req.workload_unit} {page_cursor} đến {end_page} ({int(chunk)} {req.workload_unit})",
+                due_date=curr_date,
+                estimated_minutes=60,
+                target_value=chunk,
+                unit=req.workload_unit,
+                is_hard_habit=False,
+                priority_rank=2
+            )
+            session.add(t)
+            daily_tasks_created.append({
+                "due_date": str(curr_date),
+                "title": t.title,
+                "workload": chunk
+            })
+            remaining -= chunk
+            page_cursor = end_page + 1
+        curr_date += timedelta(days=1)
+
+    item_goal.deadline = curr_date - timedelta(days=1)
+    session.add(item_goal)
+    session.commit()
+
+    weeks_spanned = math.ceil(len(daily_tasks_created) / (7 - len(rest_days)))
+    return {
+        "adaptive_goal_id": item_goal.id,
+        "item_title": req.item_title,
+        "actual_workload": req.actual_workload,
+        "daily_capacity": req.daily_capacity,
+        "required_workdays": required_workdays,
+        "weeks_spanned": weeks_spanned,
+        "equivalent_standard_units": equivalent_units,
+        "new_adjusted_deadline": str(item_goal.deadline),
+        "explanation": (
+            f"Với khối lượng {int(req.actual_workload)} {req.workload_unit} và năng lực tối đa {int(req.daily_capacity)} {req.workload_unit}/ngày, "
+            f"hệ thống KHÔNG ép bạn đọc {math.ceil(req.actual_workload / 6)} {req.workload_unit}/ngày để kịp 1 tuần. "
+            f"Thay vào đó, AI đã trải phẳng thành {required_workdays} buổi đọc ({weeks_spanned} tuần) và ghi nhận cuốn này tương đương "
+            f"{equivalent_units} quyển sách chuẩn trong tiến độ tháng/năm."
+        ),
+        "sample_daily_schedule": daily_tasks_created[:7]
+    }
+
+# ==========================================================
+# 3. GIẢI QUYẾT BÀI TOÁN 2: CHÈN DỰ ÁN LẬP TRÌNH 30 NGÀY & BẢO VỆ HARD HABIT
+# ==========================================================
+def inject_adhoc_project_with_rebalancing(
+    session: Session,
+    user: User,
+    req: InjectAdhocProjectRequest
+) -> dict[str, Any]:
+    """
+    Khi người dùng chèn thêm 1 dự án ngắn hạn (VD: Dự án lập trình deadline 30 ngày) vào lịch đang chạy:
+    1. Tạo Sprint Goal độc lập trong Catalog đã chọn.
+    2. Phân rã ngược từ Deadline (Backward Scheduling) qua 4 pha kỹ thuật xuống tận từng ngày làm việc.
+    3. Kiểm tra quỹ giờ rảnh:
+       - TUYỆT ĐỐI GIỮ NGUYÊN các Task có is_hard_habit=True (VD: Tập gym 5 buổi/tuần).
+       - Tự động giảm 40% khối lượng/thời lượng của các Task mềm (Elastic Tasks) trong đúng 30 ngày chạy dự án để chống quá tải.
+    """
+    rest_days = json.loads(user.rest_days_json or "[6]")
+    end_date = req.start_date + timedelta(days=req.deadline_days - 1)
+    workdays = get_available_workdays(req.start_date, end_date, rest_days) or [req.start_date]
+
+    daily_project_minutes = max(30, int((req.total_estimated_hours * 60) / len(workdays)))
+
+    sprint_goal = Goal(
+        user_id=user.id,
+        pillar_id=req.pillar_id,
+        parent_id=None,
+        title=f"🚀 [Sprint {req.deadline_days} ngày] {req.project_title}",
+        description=f"Dự án chèn linh hoạt ({req.total_estimated_hours} giờ / {len(workdays)} ngày làm việc)",
+        level="sprint",
+        goal_type="project",
+        target_value=float(len(workdays)),
+        unit="task",
+        is_hard_habit=False,
+        start_date=req.start_date,
+        deadline=end_date,
+        verification_level="encouraged"
+    )
+    session.add(sprint_goal)
+    session.flush()
+
+    # Chia 4 pha dự án chuẩn kỹ thuật
+    phases = [
+        (0.0, 0.20, "Pha 1 - Phân tích & Thiết kế kiến trúc/DB"),
+        (0.20, 0.70, "Pha 2 - Lập trình các module chức năng cốt lõi"),
+        (0.70, 0.90, "Pha 3 - Tích hợp giao diện & Kiểm thử (Testing)"),
+        (0.90, 1.01, "Pha 4 - Sửa lỗi, tối ưu & Đóng gói bàn giao"),
+    ]
+    for idx, (_, _, phase_title) in enumerate(phases, start=1):
+        ms = Milestone(
+            goal_id=sprint_goal.id,
+            title=phase_title,
+            order_index=idx,
+            estimated_hours=round(req.total_estimated_hours * 0.25, 1),
+            deadline=req.start_date + timedelta(days=min(req.deadline_days, int(req.deadline_days * (idx / 4))))
+        )
+        session.add(ms)
+
+    # Kiểm tra & Tự động điều tiết (Throttle) các task mềm trong khung 30 ngày, bảo vệ Hard Habits
+    throttled_tasks_count = 0
+    protected_hard_habits_count = 0
+    daily_limit_min = int(user.free_hours_per_day * 60)
+
+    if req.auto_throttle_elastic_tasks:
+        existing_tasks = session.exec(
+            select(Task).where(
+                Task.user_id == user.id,
+                Task.due_date >= req.start_date,
+                Task.due_date <= end_date,
+                Task.status == "pending"
+            )
+        ).all()
+        for et in existing_tasks:
+            if et.is_hard_habit or et.priority_rank == 1:
+                protected_hard_habits_count += 1
+            else:
+                # Giảm nhẹ 40% thời lượng và khối lượng các task mềm để nhường chỗ cho dự án 30 ngày
+                et.estimated_minutes = max(15, int(et.estimated_minutes * 0.6))
+                et.target_value = round(max(1.0, et.target_value * 0.6), 1)
+                if "[Giảm tải nhường Sprint]" not in et.title:
+                    et.title = f"{et.title} [Giảm tải nhường Sprint]"
+                session.add(et)
+                throttled_tasks_count += 1
+
+    # Sinh task ngày cho dự án trong suốt 30 ngày
+    created_project_tasks = []
+    total_w = len(workdays)
+    for i, d in enumerate(workdays):
+        progress_ratio = i / max(1, total_w)
+        phase_name = "Triển khai"
+        for low, high, p_title in phases:
+            if low <= progress_ratio < high:
+                phase_name = p_title
+                break
+        t = Task(
+            user_id=user.id,
+            goal_id=sprint_goal.id,
+            title=f"[{req.project_title}] Ngày {i+1}/{total_w}: {phase_name}",
+            due_date=d,
+            estimated_minutes=daily_project_minutes,
+            target_value=1.0,
+            unit="task",
+            is_hard_habit=False,
+            priority_rank=2  # Đứng ngay sau Hard Habit (rank 1), đứng trước task mềm (rank 3)
+        )
+        session.add(t)
+        created_project_tasks.append({
+            "due_date": str(d),
+            "title": t.title,
+            "estimated_minutes": daily_project_minutes
+        })
+
+    session.commit()
+    return {
+        "sprint_goal_id": sprint_goal.id,
+        "project_title": req.project_title,
+        "pillar_id": req.pillar_id,
+        "start_date": str(req.start_date),
+        "deadline": str(end_date),
+        "total_workdays": total_w,
+        "daily_project_minutes": daily_project_minutes,
+        "hard_habits_protected": protected_hard_habits_count,
+        "elastic_tasks_throttled": throttled_tasks_count,
+        "rebalancing_summary": (
+            f"Đã chèn dự án '{req.project_title}' ({daily_project_minutes} phút/ngày trong {total_w} ngày làm việc). "
+            f"Giữ nguyên 100% ({protected_hard_habits_count}) nhiệm vụ Hard Habit bắt buộc, và tự động giảm tải nhẹ "
+            f"{throttled_tasks_count} nhiệm vụ mềm để bạn không bị quá tải."
+        ),
+        "sample_daily_tasks": created_project_tasks[:7]
+    }
+
+# ==========================================================
+# 4. ĐỘNG CƠ AI PLANNER (Có Retry 2 lần + Fallback Python)
 # ==========================================================
 def classify_goal_rule_based(statement: str) -> tuple[str, float, str, int]:
     s = statement.lower()
-    if any(k in s for k in ["mỗi tuần", "buổi/tuần", "thói quen", "duy trì", "hàng ngày", "tập gym", "chạy bộ"]):
-        return "habit", 156.0, "buổi", 3
-    if any(k in s for k in ["dự án", "xây dựng", "hoàn thiện", "app", "website", "đồ án", "sản phẩm", "chứng chỉ"]):
-        return "project", 3.0, "milestone", 3
-    # Mặc định đo lường (vd đọc 48 quyển sách)
+    if any(k in s for k in ["mỗi tuần", "buổi/tuần", "b/tuần", "thói quen", "duy trì", "hàng ngày", "tập gym", "chạy bộ"]):
+        import re
+        nums = re.findall(r"\d+", s)
+        freq = int(nums[0]) if nums and int(nums[0]) <= 7 else 5
+        return "habit", float(freq * 52), "buổi", freq
+    if any(k in s for k in ["dự án", "xây dựng", "hoàn thiện", "app", "website", "đồ án", "sản phẩm", "lập trình"]):
+        return "project", 4.0, "milestone", 3
     import re
     nums = re.findall(r"\d+", s)
     val = float(nums[0]) if nums else 48.0
@@ -296,21 +546,25 @@ def build_fallback_ai_draft(req: PlannerDraftRequest, user: User) -> AIPlanDraft
     questions = []
     if needs_clarification:
         questions = [
-            "Bạn muốn đạt kết quả định lượng cụ thể là bao nhiêu (ví dụ: bao nhiêu quyển sách, km, hay sản phẩm)?",
-            f"Bạn có thể dành tối đa bao nhiêu giờ mỗi ngày cho mục tiêu này (hiện hồ sơ là {user.free_hours_per_day}h)?",
-            "Có mốc thời gian hoặc ràng buộc cố định nào cần lưu ý không?"
+            "Mức năng lực tối đa mỗi ngày của bạn cho việc này là bao nhiêu (VD: đọc tối đa 50 trang/ngày, hay dành 60 phút/ngày)?",
+            "Bạn có muốn bật chế độ 'Hard Habit' (Ghim bắt buộc lên đầu danh mục mỗi ngày) cho mục tiêu này không?",
+            "Nếu phát sinh việc đột xuất trong tháng, mục tiêu này được phép co giãn hay phải giữ cố định?"
         ]
     assumptions = [
-        f"Dựa trên hồ sơ của bạn: quỹ thời gian rảnh {user.free_hours_per_day} giờ/ngày.",
-        "Trừ các ngày nghỉ cố định trong tuần để tránh cháy lịch (burnout).",
-        "Khối lượng được chia đều kèm dự phòng 15% thời gian cho các sự cố phát sinh."
+        f"Quỹ thời gian rảnh khai báo: {user.free_hours_per_day} giờ/ngày.",
+        "4 trụ cột đóng vai trò là Catalog phân loại, ưu tiên cá nhân hóa theo năng lực thực tế của bạn.",
     ]
+    if req.is_hard_habit:
+        assumptions.append("Đã bật chế độ HARD HABIT: Việc này sẽ luôn được ghim lên đầu Catalog mỗi ngày và không bị cắt giảm khi chèn dự án mới.")
+    if req.daily_throughput_limit:
+        assumptions.append(f"Giới hạn năng lực thực thi: Tối đa {req.daily_throughput_limit} đơn vị/ngày (nếu gặp đầu việc lớn như sách 1.000 trang, hệ thống sẽ tự giãn tuần).")
+
     milestones = []
     if g_type == "project":
         milestones = [
-            MilestoneInput(title="Phân tích yêu cầu & Thiết kế khung", order_index=1, estimated_hours=8.0, deadline_offset_days=7),
-            MilestoneInput(title="Xây dựng chức năng cốt lõi (MVP)", order_index=2, estimated_hours=16.0, depends_on_order=1, deadline_offset_days=21),
-            MilestoneInput(title="Kiểm thử, tối ưu & Hoàn thiện đầu ra", order_index=3, estimated_hours=8.0, depends_on_order=2, deadline_offset_days=30),
+            MilestoneInput(title="Pha 1: Phân tích yêu cầu & Thiết kế khung", order_index=1, estimated_hours=8.0, deadline_offset_days=7),
+            MilestoneInput(title="Pha 2: Xây dựng chức năng cốt lõi (MVP)", order_index=2, estimated_hours=16.0, depends_on_order=1, deadline_offset_days=21),
+            MilestoneInput(title="Pha 3: Kiểm thử, tối ưu & Hoàn thiện đầu ra", order_index=3, estimated_hours=8.0, depends_on_order=2, deadline_offset_days=30),
         ]
     return AIPlanDraftSchema(
         goal_type=g_type,
@@ -318,10 +572,12 @@ def build_fallback_ai_draft(req: PlannerDraftRequest, user: User) -> AIPlanDraft
         target_value=val,
         unit=unit,
         frequency_per_week=freq if g_type == "habit" else None,
+        is_hard_habit=req.is_hard_habit,
+        daily_throughput_limit=req.daily_throughput_limit,
         needs_clarification=needs_clarification,
         clarifying_questions=questions,
         assumptions=assumptions,
-        uncertainties=["Tốc độ thực hiện thực tế trong 2 tuần đầu có thể dao động ±20%."],
+        uncertainties=["Khối lượng từng đầu việc thực tế (như độ dày từng cuốn sách) có thể khác nhau, dùng tính năng Adaptive Workload để tự giãn lịch khi cần."],
         milestones=milestones,
         monthly_targets=[
             {"month": 1, "target": round(val / 12, 2) if g_type == "measurable" else (freq * 4 if g_type == "habit" else 1), "unit": unit},
@@ -332,16 +588,16 @@ def build_fallback_ai_draft(req: PlannerDraftRequest, user: User) -> AIPlanDraft
             {"week": 2, "target": round(val / 48, 2) if g_type == "measurable" else (freq if g_type == "habit" else 1), "unit": unit},
         ],
         daily_sample_tasks=[
-            {"day_offset": 0, "title": f"Thực hiện bước đầu tiên: {req.raw_goal_statement}", "estimated_minutes": 45},
-            {"day_offset": 1, "title": f"Duy trì tiến độ: {req.raw_goal_statement}", "estimated_minutes": 45},
+            {
+                "day_offset": 0,
+                "title": f"{'📌 [HARD HABIT] ' if req.is_hard_habit else ''}{req.raw_goal_statement}",
+                "estimated_minutes": 45,
+                "is_hard_habit": req.is_hard_habit
+            },
         ]
     )
 
 def generate_ai_plan_draft(req: PlannerDraftRequest, user: User) -> tuple[AIPlanDraftSchema, str]:
-    """
-    Thử gọi Gemini LLM với Structured Outputs tối đa 3 lần (1 lần chính + 2 lần retry).
-    Nếu thiếu GEMINI_API_KEY hoặc LLM lỗi định dạng -> tự động fallback về thuật toán Python thuần.
-    """
     if not settings.GEMINI_API_KEY:
         return build_fallback_ai_draft(req, user), "python_fallback_no_api_key"
 
@@ -354,18 +610,13 @@ def generate_ai_plan_draft(req: PlannerDraftRequest, user: User) -> tuple[AIPlan
         return build_fallback_ai_draft(req, user), "python_fallback_sdk_error"
 
     prompt = f"""
-Bạn là AI Planner của hệ thống AI Personal Operating System (dựa trên học thuyết 4 trụ cột).
+Bạn là AI Adaptive Planner cá nhân hóa. 4 trụ cột chỉ là Catalog phân loại.
 Hãy phân tích mục tiêu sau của người dùng:
 - Mục tiêu: "{req.raw_goal_statement}"
+- Có phải Hard Habit bắt buộc trong ngày không: {req.is_hard_habit}
+- Giới hạn năng lực mỗi ngày (daily_throughput_limit): {req.daily_throughput_limit}
 - Ngày bắt đầu: {req.start_date} | Hạn hoàn thành: {req.deadline}
-- Quỹ giờ rảnh mỗi ngày: {user.free_hours_per_day} giờ | Ngày nghỉ trong tuần: {user.rest_days_json}
-- Câu trả lời bổ sung của người dùng (nếu có): {json.dumps(req.user_answers or {}, ensure_ascii=False)}
-
-Quy tắc bắt buộc:
-1. Phân loại chính xác vào 1 trong 3 loại: 'measurable' (đo lường được), 'project' (dự án có deadline), 'habit' (thói quen lặp lại).
-2. Nếu thông tin quá mơ hồ, đặt needs_clarification=true và hỏi tối đa 3 câu ngắn gọn trong clarifying_questions.
-3. Luôn nêu rõ các giả định (assumptions) và điểm chưa chắc chắn (uncertainties).
-4. Không ép chia đều máy móc nếu là dự án hoặc thói quen cần ngày nghỉ phục hồi.
+- Quỹ giờ rảnh mỗi ngày: {user.free_hours_per_day} giờ | Ngày nghỉ: {user.rest_days_json}
 """
     for attempt in range(3):
         try:
@@ -386,9 +637,6 @@ Quy tắc bắt buộc:
     return build_fallback_ai_draft(req, user), "python_fallback_after_retries"
 
 def generate_weekly_review_commentary(metrics: WeeklyMetricsInput) -> dict[str, Any]:
-    """
-    Nhận số liệu thực tế từ Dũng -> gọi AI viết nhận xét (chỉ dựa trên số liệu có sẵn, tuyệt đối không bịa số).
-    """
     fallback_comment = {
         "summary": (
             f"Trong tuần ({metrics.week_start} đến {metrics.week_end}), bạn đạt tỷ lệ hoàn thành "
@@ -396,28 +644,13 @@ def generate_weekly_review_commentary(metrics: WeeklyMetricsInput) -> dict[str, 
             f"{metrics.evidence_coverage_rate:.1f}% nhiệm vụ có minh chứng."
         ),
         "insights": [
-            "Nhóm nguyên nhân chiếm tỷ trọng cao nhất đã được ghi nhận từ dữ liệu thực tế trong tuần.",
-            "Các trụ cột đang có sự chênh lệch về tiến độ, cần chú ý duy trì nền tảng."
+            "Các nhiệm vụ Hard Habit được ưu tiên giữ nhịp ổn định đầu ngày.",
+            "Các mục tiêu định lượng linh hoạt được điều chỉnh theo năng lực thực tế."
         ],
         "next_week_suggestions": [
-            "Giảm 15-20% khối lượng ngày nếu nguyên nhân chính là 'không kịp làm' (no_time).",
-            "Ưu tiên giải quyết dứt điểm nhiệm vụ thuộc trụ cột Trọng tâm vào đầu ngày."
+            "Nếu tuần tới đọc sách dày hoặc có dự án ngắn hạn, hãy dùng chế độ Adaptive Pacing để tự giãn lịch.",
+            "Tiếp tục ghim các Hard Habit quan trọng lên đầu mỗi Catalog."
         ],
         "engine": "rule_based_verified"
     }
-    if not settings.GEMINI_API_KEY:
-        return fallback_comment
-    try:
-        from google import genai
-        client = genai.Client(api_key=settings.GEMINI_API_KEY)
-        prompt = (
-            "Bạn là AI Coach của Personal OS. Dựa TUYỆT ĐỐI vào số liệu JSON sau (không được tự bịa bất kỳ con số nào khác), "
-            "hãy viết 1 đoạn nhận xét ngắn gọn và 3 đề xuất điều chỉnh tuần tới bằng tiếng Việt:\n"
-            f"{metrics.model_dump_json()}"
-        )
-        res = client.models.generate_content(model=settings.GEMINI_MODEL_TEXT, contents=prompt)
-        fallback_comment["ai_narrative"] = res.text
-        fallback_comment["engine"] = "gemini_ai"
-    except Exception:
-        pass
     return fallback_comment

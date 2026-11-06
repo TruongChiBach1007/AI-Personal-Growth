@@ -3,19 +3,43 @@ from sqlmodel import Session, select
 from app.core.db import get_session
 from app.core.security import get_current_user
 from app.models import User, Pillar, LifeAudit
-from app.schemas import APIResponse, LifeAuditSubmitRequest
+from app.schemas import APIResponse, LifeAuditSubmitRequest, CatalogCreateRequest
 
-router = APIRouter(tags=["2. Pillars & Life Audit"])
+router = APIRouter(tags=["2. Catalogs (Pillars) & Optional Audit"])
 
 @router.get("/pillars", response_model=APIResponse)
-def list_pillars(
+def list_catalogs(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
+    """
+    Lấy danh sách Catalog phân loại mục tiêu (gồm 4 Catalog mặc định + các Catalog do người dùng tự tạo thêm).
+    """
     pillars = session.exec(
         select(Pillar).where((Pillar.user_id == None) | (Pillar.user_id == current_user.id))
     ).all()
     return APIResponse(data=[p.model_dump() for p in pillars])
+
+@router.post("/pillars", response_model=APIResponse)
+def create_custom_catalog(
+    payload: CatalogCreateRequest,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Người dùng tự tạo thêm Catalog riêng (VD: 'Dự án Freelance', 'Lập trình AI', 'Ngoại ngữ')
+    không bị bó buộc vào 4 trụ cột mặc định.
+    """
+    new_cat = Pillar(
+        user_id=current_user.id,
+        code=payload.code.lower().strip(),
+        name=payload.name.strip(),
+        description=payload.description
+    )
+    session.add(new_cat)
+    session.commit()
+    session.refresh(new_cat)
+    return APIResponse(data=new_cat.model_dump())
 
 @router.post("/audit", response_model=APIResponse)
 def submit_life_audit(
@@ -30,7 +54,7 @@ def submit_life_audit(
 
     for item in payload.items:
         pillar = session.get(Pillar, item.pillar_id)
-        pillar_name = pillar.name if pillar else f"Trụ cột #{item.pillar_id}"
+        pillar_name = pillar.name if pillar else f"Catalog #{item.pillar_id}"
         audit = LifeAudit(
             user_id=current_user.id,
             pillar_id=item.pillar_id,
@@ -54,15 +78,9 @@ def submit_life_audit(
             focus_count += 1
 
     session.commit()
-
     warnings = []
     if focus_count > 2:
-        warnings.append(
-            "Bạn đang chọn quá 2 trụ cột làm 'Trọng tâm' (Focus). Theo nguyên tắc cân bằng linh hoạt, "
-            "nên giới hạn 1-2 trụ cột Trọng tâm để tránh quá tải nguồn lực."
-        )
-    if focus_count == 0:
-        warnings.append("Bạn chưa chọn trụ cột 'Trọng tâm' nào cho năm nay.")
+        warnings.append("Gợi ý: Bạn đang chọn nhiều hơn 2 danh mục Trọng tâm, hãy bật Hard Habit cho những việc thật sự bắt buộc.")
 
     return APIResponse(data={
         "audits": saved_items,
