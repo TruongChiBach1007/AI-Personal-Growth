@@ -152,3 +152,20 @@ def test_full_end_to_end_bach_backend():
     })
     assert appeal_res.status_code == 200
     assert appeal_res.json()["data"]["status"] == "accepted"
+
+
+    # 11. Kiểm tra 3 mục Giao diện Web tương tác mới (Mục 1 Weighted Daily, Mục 2 GitHub Monthly Contributions, Mục 3 Chuỗi 4 bảng Ngày->Tuần->Tháng->Năm)
+    contrib_res = client.get(f"/dashboard/contributions?year={date.today().year}&month={date.today().month}", headers=headers)
+    assert contrib_res.status_code == 200
+    c_data = contrib_res.json()["data"]
+    assert "days" in c_data and len(c_data["days"]) >= 28
+    assert "navigation" in c_data
+
+    chain_res = client.get(f"/dashboard/timeframe-chain?target_date={today_str}", headers=headers)
+    assert chain_res.status_code == 200
+    chain_boxes = chain_res.json()["data"]["chain"]
+    assert len(chain_boxes) == 4  # Ngày -> Tuần -> Tháng -> Năm
+
+    web_res = client.get("/web")
+    assert web_res.status_code == 200
+    assert "DAILY TO-DO LIST" in web_res.text

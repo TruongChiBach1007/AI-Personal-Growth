@@ -110,3 +110,4 @@ def analyze_evidence_with_ai(
         ai_confidence=0.90,
         reasoning=f"Đã trích xuất dữ liệu khớp với nhiệm vụ '{task.title}' ({task.target_value} {task.unit})."
     )
+
