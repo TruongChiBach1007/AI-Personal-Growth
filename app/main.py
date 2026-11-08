@@ -2,7 +2,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, HTMLResponse
+from fastapi.responses import JSONResponse, HTMLResponse, RedirectResponse;
 from app.core.config import settings
 from app.core.db import init_db
 from app.routers import auth, audit, goals, tasks, planner, evidence, capacity
@@ -35,7 +35,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-@app.get("/web", response_class=HTMLResponse, tags=["0. Interactive Web UI"])
+@app.get("http://localhost:8501", response_class=HTMLResponse, tags=["0. Interactive Web UI"])
 def serve_interactive_web_ui():
     """
     Trả về giao diện Web tương tác trực tiếp gồm 3 mục:

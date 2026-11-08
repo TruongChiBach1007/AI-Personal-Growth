@@ -229,7 +229,7 @@ def init_app_state() -> None:
     from api_client import APIClient
 
     if "api_client" not in st.session_state:
-        st.session_state.api_client = APIClient(use_mock=True)
+        st.session_state.api_client = APIClient(use_mock=False)
     if "logged_in" not in st.session_state:
         st.session_state.logged_in = False
     if "user" not in st.session_state:

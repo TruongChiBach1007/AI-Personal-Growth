@@ -29,7 +29,7 @@ with center:
                 st.markdown("### Tiếp tục hành trình của bạn")
                 st.caption("Sử dụng thông tin tài khoản đã đăng ký.")
                 with st.form("login_form", clear_on_submit=False):
-                    username = st.text_input("Tên đăng nhập", placeholder="Nhập tên đăng nhập", key="login_user")
+                    username = st.text_input("Email", placeholder="name@example.com", key="login_user")
                     password = st.text_input("Mật khẩu", type="password", placeholder="Nhập mật khẩu", key="login_pass")
                     submitted = st.form_submit_button("Đăng nhập", type="primary", use_container_width=True)
                 if submitted:
@@ -49,7 +49,7 @@ with center:
                 st.markdown("### Tạo không gian cá nhân")
                 st.caption("Điền thông tin bên dưới để đăng ký tài khoản.")
                 with st.form("register_form", clear_on_submit=False):
-                    reg_user = st.text_input("Tên đăng nhập", placeholder="Ví dụ: minhnguyen", key="reg_user")
+                    reg_user = st.text_input("Họ và tên", placeholder="Ví dụ: Nguyễn Văn Minh", key="reg_user")
                     reg_email = st.text_input("Email", placeholder="name@example.com", key="reg_email")
                     reg_pass = st.text_input("Mật khẩu", type="password", placeholder="Tạo mật khẩu", key="reg_pass")
                     reg_submit = st.form_submit_button("Tạo tài khoản", type="primary", use_container_width=True)

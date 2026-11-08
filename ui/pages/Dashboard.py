@@ -69,7 +69,16 @@ else:
             with col_action:
                 if task.get("status") != "completed":
                     if st.button("Đánh dấu xong", key=f"complete_{task.get('id')}", use_container_width=True):
-                        st.toast("Đã ghi nhận thao tác trên giao diện mẫu.")
+                        api = st.session_state.api_client
+                        try:
+                            api.complete_task(task["id"], task.get("target_value", 1.0))
+                        except Exception as exc:
+                            st.error(f"Không thể cập nhật nhiệm vụ: {exc}")
+                        else:
+                            if api.use_mock:
+                                st.toast("Đã ghi nhận thao tác trên giao diện mẫu.")
+                            else:
+                                st.rerun()
                 else:
                     st.markdown('<span class="status-pill status-done">✓ Hoàn tất</span>', unsafe_allow_html=True)
 

@@ -1,9 +1,10 @@
 import requests
+from datetime import date
 from typing import Optional, Dict, Any, List
 
 class APIClient:
     """Lớp giao tiếp REST API với chế độ Mock Data dành cho Streamlit UI."""
-    def __init__(self, base_url: str = "http://localhost:8000/api/v1", use_mock: bool = True):
+    def __init__(self, base_url: str = "http://localhost:8000", use_mock: bool = True):
         self.base_url = base_url
         self.use_mock = use_mock
         self.token: Optional[str] = None
@@ -17,6 +18,30 @@ class APIClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
+    # --- HTTP HELPER (gọi REST API thật, bóc lớp {success, data, error}) ---
+    def _request(self, method: str, path: str, **kwargs) -> Any:
+        headers = {}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        try:
+            res = requests.request(method, f"{self.base_url}{path}", headers=headers, timeout=30, **kwargs)
+        except requests.RequestException as exc:
+            raise Exception(f"Không kết nối được máy chủ tại {self.base_url}. Hãy chạy uvicorn app.main:app --port 8000.") from exc
+        try:
+            body = res.json()
+        except ValueError:
+            body = {}
+        if res.status_code >= 400:
+            detail = body.get("detail") or body.get("error") or f"Lỗi HTTP {res.status_code}"
+            if isinstance(detail, list):
+                detail = "; ".join(str(d.get("msg", d)) for d in detail)
+            raise Exception(str(detail))
+        if isinstance(body, dict) and "success" in body:
+            if not body.get("success"):
+                raise Exception(body.get("error") or "Yêu cầu thất bại")
+            return body.get("data")
+        return body
+
     # --- AUTHENTICATION & PROFILE ---
     def login(self, username: str, password: str) -> Dict[str, Any]:
         if self.use_mock:
@@ -29,32 +54,34 @@ class APIClient:
                 }
             raise Exception("Tên đăng nhập hoặc mật khẩu không hợp lệ.")
         
-        res = requests.post(f"{self.base_url}/auth/login", data={"username": username, "password": password})
-        res.raise_for_status()
-        data = res.json()
+        data = self._request("POST", "/auth/login", json={"email": username, "password": password})
         self.token = data.get("access_token")
+        user = dict(data.get("user") or {})
+        user.setdefault("username", user.get("full_name") or username)
+        data["user"] = user
         return data
 
     def register(self, user_data: Dict[str, Any]) -> Dict[str, Any]:
         if self.use_mock:
             return {"message": "Đăng ký tài khoản thành công!", "user_id": 1}
-        res = requests.post(f"{self.base_url}/auth/register", json=user_data)
-        res.raise_for_status()
-        return res.json()
+        payload = {
+            "email": user_data["email"],
+            "full_name": user_data.get("full_name") or user_data.get("username", ""),
+            "password": user_data["password"],
+        }
+        self._request("POST", "/auth/register", json=payload)
+        return {"message": "Đăng ký tài khoản thành công!"}
 
     def update_profile(self, profile_data: Dict[str, Any]) -> Dict[str, Any]:
         if self.use_mock:
             return {"status": "success", "message": "Cập nhật hồ sơ thành công!"}
-        res = requests.put(f"{self.base_url}/auth/profile", json=profile_data, headers=self._get_headers())
-        res.raise_for_status()
-        return res.json()
+        return self._request("PUT", "/auth/me", json=profile_data)
 
     def get_telegram_link_code(self) -> str:
         if self.use_mock:
             return "TG-8899"
-        res = requests.post(f"{self.base_url}/auth/telegram-link-code", headers=self._get_headers())
-        res.raise_for_status()
-        return res.json().get("code", "TG-0000")
+        data = self._request("POST", "/auth/telegram-link-code")
+        return data.get("telegram_link_code", "TG-0000")
 
     # --- LIFE AUDIT & PILLARS ---
     def get_pillars(self) -> List[Dict[str, Any]]:
@@ -65,9 +92,7 @@ class APIClient:
                 {"id": 3, "name": "Mối quan hệ", "description": "Gia đình, bạn bè và mạng lưới kết nối xã hội"},
                 {"id": 4, "name": "Phát triển bản thân", "description": "Đọc sách, học tập kỹ năng mới và sở thích cá nhân"}
             ]
-        res = requests.get(f"{self.base_url}/pillars", headers=self._get_headers())
-        res.raise_for_status()
-        return res.json()
+        return self._request("GET", "/pillars")
 
     def get_life_audit(self) -> Dict[str, Any]:
         if self.use_mock:
@@ -80,16 +105,12 @@ class APIClient:
                 ],
                 "summary": "Mục tiêu trọng tâm giai đoạn này là cải thiện sức khỏe và giữ vững đà phát triển sự nghiệp."
             }
-        res = requests.get(f"{self.base_url}/audit", headers=self._get_headers())
-        res.raise_for_status()
-        return res.json()
+        return {"pillars": self.get_pillars(), "summary": ""}
 
     def save_life_audit(self, audit_payload: Dict[str, Any]) -> Dict[str, Any]:
         if self.use_mock:
             return {"status": "success", "message": "Đã lưu Life Audit thành công!"}
-        res = requests.post(f"{self.base_url}/audit", json=audit_payload, headers=self._get_headers())
-        res.raise_for_status()
-        return res.json()
+        return self._request("POST", "/audit", json=audit_payload)
 
     # --- DASHBOARD & TASKS ---
     def get_today_tasks(self) -> List[Dict[str, Any]]:
@@ -123,9 +144,23 @@ class APIClient:
                     "evidence_required": False
                 }
             ]
-        res = requests.get(f"{self.base_url}/tasks/today", headers=self._get_headers())
-        res.raise_for_status()
-        return res.json()
+        raw = self._request("GET", "/tasks/today") or []
+        tasks = []
+        for t in raw:
+            goal_nodes = [n for n in t.get("lineage", []) if str(n.get("type", "")).startswith("goal_")]
+            nearest_goal = goal_nodes[-1]["title"] if goal_nodes else "Chưa liên kết mục tiêu"
+            tasks.append({
+                "id": t["id"],
+                "title": t["title"],
+                "pillar": t.get("catalog_name", "Chưa phân loại"),
+                "goal_parent": nearest_goal,
+                "status": t.get("status", "pending"),
+                "estimated_minutes": t.get("estimated_minutes", 0),
+                "evidence_required": bool(t.get("requires_evidence")),
+                "target_value": t.get("target_value", 1.0),
+                "is_hard_habit": bool(t.get("is_hard_habit")),
+            })
+        return tasks
     # --- MONTHLY TRACKER & GOAL HIERARCHY ---
     def get_monthly_tracker_data(self) -> Dict[str, Any]:
         if self.use_mock:
@@ -141,9 +176,10 @@ class APIClient:
             avg_rate = sum(d["completion_rate"] for d in days_data) / len(days_data)
             return {"days": days_data, "monthly_average": avg_rate}
         
-        res = requests.get(f"{self.base_url}/reports/monthly-tracker", headers=self._get_headers())
-        res.raise_for_status()
-        return res.json()
+        data = self._request("GET", "/dashboard/contributions") or {}
+        days = [{"day": d["day"], "completion_rate": d["completion_percent"]} for d in data.get("days", [])]
+        avg = sum(d["completion_rate"] for d in days) / len(days) if days else 0.0
+        return {"days": days, "monthly_average": avg}
 
     def get_goal_hierarchy_data(self) -> Dict[str, Any]:
         if self.use_mock:
@@ -171,9 +207,32 @@ class APIClient:
                 ]
             }
         
-        res = requests.get(f"{self.base_url}/goals/hierarchy", headers=self._get_headers())
-        res.raise_for_status()
-        return res.json()
+        trees = self._request("GET", "/goals/tree") or []
+        today = date.today().isoformat()
+        out = {"day_tasks": [], "week_tasks": [], "month_tasks": [], "year_goals": []}
+        bucket = {"year": "year_goals", "month": "month_tasks", "week": "week_tasks"}
+
+        def walk(node: Dict[str, Any]) -> None:
+            key = bucket.get(node.get("level"))
+            if key:
+                out[key].append({
+                    "id": node["id"],
+                    "title": node["title"],
+                    "progress": float(node.get("progress_percent", 0)) / 100.0,
+                })
+            for t in node.get("tasks", []):
+                if t.get("due_date") == today:
+                    out["day_tasks"].append({
+                        "id": t["id"],
+                        "title": t["title"],
+                        "completed": t.get("status") == "completed",
+                    })
+            for child in node.get("children", []):
+                walk(child)
+
+        for tree in trees:
+            walk(tree)
+        return out
     # --- EVIDENCE UPLOAD ---
     def upload_evidence(self, task_id: int, file) -> Dict[str, Any]:
         """Tải ảnh minh chứng thực thi nhiệm vụ lên hệ thống."""
@@ -184,17 +243,26 @@ class APIClient:
                 "ai_extracted": "Ảnh hợp lệ (Ví dụ: Đã xác minh hoàn thành)",
                 "confidence": 0.95
             }
-        
         files = {"file": (file.name, file.getvalue(), file.type)}
-        headers = {}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-            
-        res = requests.post(
-            f"{self.base_url}/evidence/upload", 
-            data={"task_id": task_id}, 
-            files=files, 
-            headers=headers
+        data = self._request(
+            "POST", "/evidence/upload",
+            data={"task_id": task_id, "evidence_type": "image"},
+            files=files,
         )
-        res.raise_for_status()
-        return res.json()
+        status = data.get("status", "pending")
+        return {
+            "status": status,
+            "message": f"Đã nhận minh chứng · trạng thái: {status}",
+            "ai_extracted": data.get("extracted_data"),
+            "confidence": data.get("ai_confidence", 0.0),
+        }
+
+    # --- COMPLETE TASK ---
+    def complete_task(self, task_id: int, target_value: float = 1.0) -> Dict[str, Any]:
+        """Đánh dấu một nhiệm vụ đã hoàn thành (POST /tasks/{id}/progress)."""
+        if self.use_mock:
+            return {"status": "completed"}
+        return self._request(
+            "POST", f"/tasks/{task_id}/progress",
+            json={"completed_value": target_value, "status": "completed"},
+        )
