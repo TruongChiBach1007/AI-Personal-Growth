@@ -7,3 +7,4 @@ personal_os_dev.db
 uploads/*
 !uploads/.gitkeep
 .env
+venv/
