@@ -35,6 +35,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/web", response_class=HTMLResponse, tags=["0. Interactive Web UI"])
 @app.get("http://localhost:8501", response_class=HTMLResponse, tags=["0. Interactive Web UI"])
 def serve_interactive_web_ui():
     """
