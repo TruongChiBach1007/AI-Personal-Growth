@@ -233,6 +233,36 @@ class APIClient:
         for tree in trees:
             walk(tree)
         return out
+    # --- PROFILE ---
+    def get_profile(self) -> Dict[str, Any]:
+        """Lấy hồ sơ hiện tại (GET /auth/me)."""
+        if self.use_mock:
+            return {
+                "full_name": "Người dùng mẫu",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "free_hours_per_day": 3.0,
+                "rest_days": [6],
+                "telegram_chat_id": None,
+            }
+        return self._request("GET", "/auth/me")
+        # --- GOALS ---
+    def create_goal(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Tạo mục tiêu và phân rã cây (POST /goals). Chưa khóa."""
+        if self.use_mock:
+            return {
+                "year_goal_id": 1,
+                "title": payload.get("title", ""),
+                "months_created": 12,
+                "weeks_created": 52,
+                "sample_tasks_created": 0,
+            }
+        return self._request("POST", "/goals", json=payload)
+
+    def lock_goal(self, goal_id: int) -> Dict[str, Any]:
+        """Khóa kế hoạch và lưu bản gốc vào Plan_Revisions (POST /goals/{id}/lock)."""
+        if self.use_mock:
+            return {"goal_id": goal_id, "is_locked": True, "version": 1, "message": "Đã khóa (giả lập)."}
+        return self._request("POST", f"/goals/{goal_id}/lock")
     # --- EVIDENCE UPLOAD ---
     def upload_evidence(self, task_id: int, file) -> Dict[str, Any]:
         """Tải ảnh minh chứng thực thi nhiệm vụ lên hệ thống."""

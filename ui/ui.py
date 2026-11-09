@@ -258,6 +258,9 @@ def render_sidebar() -> None:
         st.page_link("pages/Dashboard.py", label="Dashboard", icon="📊")
         st.page_link("pages/Goal_Hierarchy.py", label="Mục tiêu 4 cấp", icon="🎯")
         st.page_link("pages/Month_Tracker.py", label="Theo dõi 30 ngày", icon="📊")
+        st.page_link("pages/Goal_New.py", label="Tạo mục tiêu", icon="➕")
+        st.page_link("pages/Life_Audit.py", label="Life Audit", icon="🧭")
+        st.page_link("pages/Profile.py", label="Hồ sơ & Telegram", icon="👤")
 
         st.markdown('<div class="side-label">Tài khoản</div>', unsafe_allow_html=True)
         if st.session_state.logged_in and st.session_state.user:
