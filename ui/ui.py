@@ -258,7 +258,8 @@ def render_sidebar() -> None:
         st.page_link("pages/Dashboard.py", label="Dashboard", icon="📊")
         st.page_link("pages/Goal_Hierarchy.py", label="Mục tiêu 4 cấp", icon="🎯")
         st.page_link("pages/Month_Tracker.py", label="Theo dõi 30 ngày", icon="📊")
-        st.page_link("pages/Goal_New.py", label="Tạo mục tiêu", icon="➕")
+        st.page_link("pages/AI_Planner.py", label="AI Planner", icon="🧠")
+        st.page_link("pages/Evidence.py", label="Gửi minh chứng", icon="📎")
         st.page_link("pages/Life_Audit.py", label="Life Audit", icon="🧭")
         st.page_link("pages/Profile.py", label="Hồ sơ & Telegram", icon="👤")
 

@@ -246,17 +246,7 @@ class APIClient:
             }
         return self._request("GET", "/auth/me")
         # --- GOALS ---
-    def create_goal(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Tạo mục tiêu và phân rã cây (POST /goals). Chưa khóa."""
-        if self.use_mock:
-            return {
-                "year_goal_id": 1,
-                "title": payload.get("title", ""),
-                "months_created": 12,
-                "weeks_created": 52,
-                "sample_tasks_created": 0,
-            }
-        return self._request("POST", "/goals", json=payload)
+    
 
     def lock_goal(self, goal_id: int) -> Dict[str, Any]:
         """Khóa kế hoạch và lưu bản gốc vào Plan_Revisions (POST /goals/{id}/lock)."""
@@ -268,6 +258,7 @@ class APIClient:
         """Tải ảnh minh chứng thực thi nhiệm vụ lên hệ thống."""
         if self.use_mock:
             return {
+                "evidence_id": 9001,
                 "status": "success",
                 "message": f"Đã nhận minh chứng cho nhiệm vụ #{task_id}!",
                 "ai_extracted": "Ảnh hợp lệ (Ví dụ: Đã xác minh hoàn thành)",
@@ -281,12 +272,12 @@ class APIClient:
         )
         status = data.get("status", "pending")
         return {
+            "evidence_id": data.get("evidence_id"),
             "status": status,
             "message": f"Đã nhận minh chứng · trạng thái: {status}",
             "ai_extracted": data.get("extracted_data"),
             "confidence": data.get("ai_confidence", 0.0),
-        }
-
+        }    
     # --- COMPLETE TASK ---
     def complete_task(self, task_id: int, target_value: float = 1.0) -> Dict[str, Any]:
         """Đánh dấu một nhiệm vụ đã hoàn thành (POST /tasks/{id}/progress)."""
@@ -296,3 +287,76 @@ class APIClient:
             "POST", f"/tasks/{task_id}/progress",
             json={"completed_value": target_value, "status": "completed"},
         )
+        # --- AI PLANNER (draft → sửa → xác nhận) ---
+    def planner_draft(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Sinh bản nháp mục tiêu bằng AI, chưa ghi DB (POST /planner/draft)."""
+        if self.use_mock:
+            text = payload.get("raw_goal_statement", "").strip()
+            answers = payload.get("user_answers") or {}
+            needs_q = not answers and len(text) < 25
+            draft = {
+                "goal_type": "measurable",
+                "suggested_title": text[:120] or "Mục tiêu mới",
+                "target_value": 48.0,
+                "unit": "quyển",
+                "frequency_per_week": 1,
+                "is_hard_habit": bool(payload.get("is_hard_habit")),
+                "daily_throughput_limit": payload.get("daily_throughput_limit"),
+                "needs_clarification": needs_q,
+                "clarifying_questions": (
+                    ["Bạn có thể dành bao nhiêu phút mỗi ngày cho việc này?"] if needs_q else []
+                ),
+                "assumptions": ["Mỗi quyển trung bình khoảng 300 trang", "Làm việc 5 ngày mỗi tuần"],
+                "uncertainties": ["Chưa biết mức độ ưu tiên thực tế trong tháng cao điểm"],
+                "milestones": [
+                    {"title": "Hoàn thành 4 quyển đầu tiên", "order_index": 1,
+                     "estimated_hours": 20.0, "depends_on_order": None, "deadline_offset_days": 30},
+                    {"title": "Hoàn thành 8 quyển", "order_index": 2,
+                     "estimated_hours": 40.0, "depends_on_order": 1, "deadline_offset_days": 60},
+                ],
+                "monthly_targets": [], "weekly_targets": [], "daily_sample_tasks": [],
+            }
+            capacity = {
+                "is_overloaded": False, "free_hours_per_day": 3.0, "daily_limit_minutes": 180,
+                "overloaded_days_count": 0, "overloaded_days": [],
+                "recommendations": [],
+            }
+            return {"engine_used": "mock", "draft": draft, "capacity_warning": capacity}
+        return self._request("POST", "/planner/draft", json=payload)
+
+    def planner_confirm(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Người dùng đã duyệt bản nháp → lưu vào DB (POST /planner/confirm)."""
+        if self.use_mock:
+            return {
+                "message": "Đã lưu kế hoạch chính thức vào hệ thống.",
+                "plan_summary": {"year_goal_id": 1},
+            }
+        return self._request("POST", "/planner/confirm", json=payload)
+
+    # --- REVISE LOCKED GOAL & PLAN HISTORY ---
+    def revise_goal(self, goal_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Sửa mục tiêu đã khóa có lý do, lưu lịch sử (POST /goals/{id}/revise)."""
+        if self.use_mock:
+            return {"goal_id": goal_id, "version": 2, "message": "Đã cập nhật (giả lập)."}
+        return self._request("POST", f"/goals/{goal_id}/revise", json=payload)
+
+    def get_goal_revisions(self, goal_id: int) -> List[Dict[str, Any]]:
+        """Lịch sử phiên bản của một mục tiêu (GET /goals/{id}/revisions)."""
+        if self.use_mock:
+            return [
+                {"version": 1, "reason": "Kế hoạch ban đầu", "title": "Đọc 48 quyển sách trong năm",
+                 "confirmed_at": "2026-01-05T08:00:00"},
+            ]
+        return self._request("GET", f"/goals/{goal_id}/revisions") or []
+
+    # --- EVIDENCE APPEAL ---
+    def appeal_evidence(self, evidence_id: int, appeal_note: str,
+                        override_value: Optional[float] = None) -> Dict[str, Any]:
+        """Khiếu nại / bổ sung giải thích cho bằng chứng (POST /evidence/{id}/appeal)."""
+        if self.use_mock:
+            return {"evidence_id": evidence_id, "status": "accepted", "appeal_flag": True,
+                    "message": "Đã ghi nhận khiếu nại (giả lập)."}
+        body: Dict[str, Any] = {"appeal_note": appeal_note}
+        if override_value is not None:
+            body["override_value"] = override_value
+        return self._request("POST", f"/evidence/{evidence_id}/appeal", json=body)

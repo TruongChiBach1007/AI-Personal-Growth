@@ -4,7 +4,7 @@ from ui import setup_page
 
 st.set_page_config(
     page_title="AI Personal OS · Không gian phát triển cá nhân",
-    page_icon="✦",
+    page_icon="🌱",
     layout="wide",
     initial_sidebar_state="expanded",
 )
