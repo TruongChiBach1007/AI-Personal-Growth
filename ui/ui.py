@@ -236,8 +236,33 @@ def init_app_state() -> None:
         st.session_state.user = None
     if "mock_mode" not in st.session_state:
         st.session_state.mock_mode = bool(st.session_state.api_client.use_mock)
+    _consume_google_token()
 
-
+# ➕ MỚI: nhận JWT mà backend trả về sau khi đăng nhập Google
+def _consume_google_token() -> None:
+    """Nếu backend vừa redirect về kèm ?google_token=..., gắn token và đăng nhập người dùng."""
+    token = st.query_params.get("google_token")
+    if not token:
+        return
+    api = st.session_state.api_client
+    api.use_mock = False  # token này là thật, nên phải gọi REST API thật
+    api.set_token(token)
+    try:
+        profile = api.get_profile()  # GET /auth/me
+        st.session_state.logged_in = True
+        st.session_state.user = {
+            "id": profile.get("id"),
+            "username": profile.get("full_name") or profile.get("email") or "User",
+            "email": profile.get("email"),
+        }
+    except Exception:
+        # Token không dùng được: xoá token và coi như chưa đăng nhập
+        api.set_token(None)
+        st.session_state.logged_in = False
+        st.session_state.user = None
+    finally:
+        # Xoá token khỏi URL để không lộ trên thanh địa chỉ
+        st.query_params.clear()
 def render_sidebar() -> None:
     """Render branded navigation and account controls."""
     init_app_state()

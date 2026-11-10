@@ -22,6 +22,7 @@ class User(SQLModel, table=True):
     telegram_chat_id: Optional[str] = Field(default=None, max_length=64, index=True, unique=True)
     telegram_link_code: Optional[str] = Field(default=None, max_length=32, index=True)
     created_at: datetime = Field(default_factory=utc_now)
+    google_sub: Optional[str] = Field(default=None, max_length=255, index=True, unique=True)
 
 
 class Pillar(SQLModel, table=True):

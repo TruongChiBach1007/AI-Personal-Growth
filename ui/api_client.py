@@ -60,7 +60,10 @@ class APIClient:
         user.setdefault("username", user.get("full_name") or username)
         data["user"] = user
         return data
-
+    # ➕ MỚI: URL mở luồng đăng nhập Google trên backend
+    def google_login_url(self) -> str:
+        """URL mở luồng đăng nhập Google trên backend (GET /auth/google/login)."""
+        return f"{self.base_url}/auth/google/login"
     def register(self, user_data: Dict[str, Any]) -> Dict[str, Any]:
         if self.use_mock:
             return {"message": "Đăng ký tài khoản thành công!", "user_id": 1}
@@ -360,3 +363,16 @@ class APIClient:
         if override_value is not None:
             body["override_value"] = override_value
         return self._request("POST", f"/evidence/{evidence_id}/appeal", json=body)
+    def google_login_url(self) -> str:
+        """URL backend để bắt đầu đăng nhập Google."""
+        if self.use_mock:
+            return "#"
+        return f"{self.base_url}/auth/google/login"
+
+    def login_with_token(self, token: str) -> Dict[str, Any]:
+        """Dùng JWT nhận từ Google để lấy thông tin người dùng."""
+        if self.use_mock:
+            self.token = "mock_google_token"
+            return {"id": 1, "email": "google.user@example.com", "full_name": "Google User"}
+        self.token = token
+        return self._request("GET", "/auth/me")
