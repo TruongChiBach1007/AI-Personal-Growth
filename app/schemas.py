@@ -90,6 +90,24 @@ class PlannerDraftRequest(BaseModel):
     deadline: date
     user_answers: Optional[dict[str, str]] = None
 
+# Lưu ý: KHÔNG dùng dict[str, Any] trong các schema gửi cho Gemini làm response_schema.
+# Pydantic sẽ sinh "additionalProperties" trong JSON schema và Gemini Developer API từ chối.
+class MonthlyTargetItem(BaseModel):
+    month: int = 1
+    target: float = 0.0
+    unit: str = ""
+
+class WeeklyTargetItem(BaseModel):
+    week: int = 1
+    target: float = 0.0
+    unit: str = ""
+
+class DailySampleTaskItem(BaseModel):
+    day_offset: int = 0
+    title: str = ""
+    estimated_minutes: int = 45
+    is_hard_habit: bool = False
+
 class AIPlanDraftSchema(BaseModel):
     goal_type: Literal["measurable", "project", "habit"]
     suggested_title: str
@@ -103,9 +121,9 @@ class AIPlanDraftSchema(BaseModel):
     assumptions: list[str] = Field(default_factory=list)
     uncertainties: list[str] = Field(default_factory=list)
     milestones: list[MilestoneInput] = Field(default_factory=list)
-    monthly_targets: list[dict[str, Any]] = Field(default_factory=list)
-    weekly_targets: list[dict[str, Any]] = Field(default_factory=list)
-    daily_sample_tasks: list[dict[str, Any]] = Field(default_factory=list)
+    monthly_targets: list[MonthlyTargetItem] = Field(default_factory=list)
+    weekly_targets: list[WeeklyTargetItem] = Field(default_factory=list)
+    daily_sample_tasks: list[DailySampleTaskItem] = Field(default_factory=list)
 
 class PlannerConfirmRequest(BaseModel):
     pillar_id: int
@@ -155,7 +173,13 @@ class VisionAnalysisOutput(BaseModel):
     is_anomaly_or_blurry: bool
     ai_confidence: float = Field(ge=0.0, le=1.0)
     reasoning: str
-
+class GeminiVisionOutput(BaseModel):
+    """Schema trả về cho mô hình thị giác: mọi trường đều có kiểu cố định."""
+    extracted_data_json: str = Field(description="Các giá trị trích xuất dưới dạng chuỗi JSON object")
+    is_relevant: bool
+    is_anomaly_or_blurry: bool
+    ai_confidence: float = Field(ge=0.0, le=1.0)
+    reasoning: str
 class EvidenceAppealRequest(BaseModel):
     appeal_note: str = Field(min_length=5)
     override_value: Optional[float] = None

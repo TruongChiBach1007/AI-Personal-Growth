@@ -14,6 +14,9 @@ from app.schemas import (
     WeeklyMetricsInput,
     AdaptiveItemWorkloadRequest,
     InjectAdhocProjectRequest,
+    MonthlyTargetItem,
+    WeeklyTargetItem,
+    DailySampleTaskItem,
 )
 
 logger = logging.getLogger(__name__)
@@ -566,6 +569,16 @@ def build_fallback_ai_draft(req: PlannerDraftRequest, user: User) -> AIPlanDraft
             MilestoneInput(title="Pha 2: Xây dựng chức năng cốt lõi (MVP)", order_index=2, estimated_hours=16.0, depends_on_order=1, deadline_offset_days=21),
             MilestoneInput(title="Pha 3: Kiểm thử, tối ưu & Hoàn thiện đầu ra", order_index=3, estimated_hours=8.0, depends_on_order=2, deadline_offset_days=30),
         ]
+    # Tính target theo loại mục tiêu (giữ nguyên công thức cũ)
+    if g_type == "measurable":
+        monthly_val = round(val / 12, 2)
+        weekly_val = round(val / 48, 2)
+    elif g_type == "habit":
+        monthly_val = float(freq * 4)
+        weekly_val = float(freq)
+    else:  # project
+        monthly_val = 1.0
+        weekly_val = 1.0
     return AIPlanDraftSchema(
         goal_type=g_type,
         suggested_title=req.raw_goal_statement.strip(),
@@ -580,21 +593,21 @@ def build_fallback_ai_draft(req: PlannerDraftRequest, user: User) -> AIPlanDraft
         uncertainties=["Khối lượng từng đầu việc thực tế (như độ dày từng cuốn sách) có thể khác nhau, dùng tính năng Adaptive Workload để tự giãn lịch khi cần."],
         milestones=milestones,
         monthly_targets=[
-            {"month": 1, "target": round(val / 12, 2) if g_type == "measurable" else (freq * 4 if g_type == "habit" else 1), "unit": unit},
-            {"month": 2, "target": round(val / 12, 2) if g_type == "measurable" else (freq * 4 if g_type == "habit" else 1), "unit": unit},
+            MonthlyTargetItem(month=1, target=float(monthly_val), unit=unit),
+            MonthlyTargetItem(month=2, target=float(monthly_val), unit=unit),
         ],
         weekly_targets=[
-            {"week": 1, "target": round(val / 48, 2) if g_type == "measurable" else (freq if g_type == "habit" else 1), "unit": unit},
-            {"week": 2, "target": round(val / 48, 2) if g_type == "measurable" else (freq if g_type == "habit" else 1), "unit": unit},
+            WeeklyTargetItem(week=1, target=float(weekly_val), unit=unit),
+            WeeklyTargetItem(week=2, target=float(weekly_val), unit=unit),
         ],
         daily_sample_tasks=[
-            {
-                "day_offset": 0,
-                "title": f"{'📌 [HARD HABIT] ' if req.is_hard_habit else ''}{req.raw_goal_statement}",
-                "estimated_minutes": 45,
-                "is_hard_habit": req.is_hard_habit
-            },
-        ]
+            DailySampleTaskItem(
+                day_offset=0,
+                title=f"{'📌 [HARD HABIT] ' if req.is_hard_habit else ''}{req.raw_goal_statement}",
+                estimated_minutes=45,
+                is_hard_habit=req.is_hard_habit,
+            ),
+        ],
     )
 
 def generate_ai_plan_draft(req: PlannerDraftRequest, user: User) -> tuple[AIPlanDraftSchema, str]:

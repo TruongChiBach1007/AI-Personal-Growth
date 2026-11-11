@@ -32,7 +32,7 @@ def create_planner_draft(
     current_user: User = Depends(get_current_user)
 ):
     draft, engine_used = generate_ai_plan_draft(payload, current_user)
-    est_daily_minutes = draft.daily_sample_tasks[0].get("estimated_minutes", 45) if draft.daily_sample_tasks else 45
+    est_daily_minutes = draft.daily_sample_tasks[0].estimated_minutes if draft.daily_sample_tasks else 45
     capacity_check = check_user_capacity(
         session=session,
         user=current_user,

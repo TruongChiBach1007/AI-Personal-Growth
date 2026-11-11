@@ -11,9 +11,13 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/auth/google/callback"
     FRONTEND_URL: str = "http://localhost:8501"
-    GEMINI_API_KEY: str = ""
+    GEMINI_API_KEY: str = "AQ.Ab8RN6KWXrPRpoY_nu2Vy7-bOENm4ckEyZ7GX4zYZv1I6HPHbg"
     GEMINI_MODEL_TEXT: str = "gemini-2.5-flash"
     GEMINI_MODEL_VISION: str = "gemini-2.5-flash"
+    # Ngưỡng AI Vision & giới hạn upload (khớp với .env.example)
+    EVIDENCE_CONFIDENCE_ACCEPT: float = 0.8
+    EVIDENCE_CONFIDENCE_REVIEW: float = 0.5
+    MAX_UPLOAD_SIZE_MB: int = 5
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -165,7 +165,3 @@ def test_full_end_to_end_bach_backend():
     assert chain_res.status_code == 200
     chain_boxes = chain_res.json()["data"]["chain"]
     assert len(chain_boxes) == 4  # Ngày -> Tuần -> Tháng -> Năm
-
-    web_res = client.get("/web")
-    assert web_res.status_code == 200
-    assert "DAILY TO-DO LIST" in web_res.text

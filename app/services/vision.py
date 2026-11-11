@@ -4,7 +4,7 @@ import logging
 from typing import Optional
 from app.core.config import settings
 from app.models import Task
-from app.schemas import VisionAnalysisOutput
+from app.schemas import VisionAnalysisOutput, GeminiVisionOutput
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +71,22 @@ def analyze_evidence_with_ai(
                 ],
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    response_schema=VisionAnalysisOutput,
+                    response_schema=GeminiVisionOutput,
                     temperature=0.1,
                 ),
             )
-            return VisionAnalysisOutput.model_validate_json(response.text)
+            raw = GeminiVisionOutput.model_validate_json(response.text)
+            try:
+                extracted = json.loads(raw.extracted_data_json or "{}")
+            except json.JSONDecodeError:
+                extracted = {"raw_text": raw.extracted_data_json}
+            if not isinstance(extracted, dict):
+                extracted = {"value": extracted}
+            return VisionAnalysisOutput(extracted_data=extracted,
+                is_relevant=raw.is_relevant,
+                is_anomaly_or_blurry=raw.is_anomaly_or_blurry,
+                ai_confidence=raw.ai_confidence,
+                reasoning=raw.reasoning,)
         except Exception as e:
             logger.warning(f"Gemini Vision fallback triggered: {e}")
 
