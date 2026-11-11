@@ -50,7 +50,7 @@ class APIClient:
                 return {
                     "access_token": self.token,
                     "token_type": "bearer",
-                    "user": {"id": 1, "username": username, "email": f"{username}@example.com", "timezone": "Asia/Ho_Chi_Minh"}
+                    "user": {"id": 1, "username": username, "email": f"{username}@example.com", "timezone": "Asia/Ho_Chi_Minh","onboarding_completed": False}
                 }
             raise Exception("Tên đăng nhập hoặc mật khẩu không hợp lệ.")
         
@@ -74,6 +74,23 @@ class APIClient:
         }
         self._request("POST", "/auth/register", json=payload)
         return {"message": "Đăng ký tài khoản thành công!"}
+
+
+    def complete_onboarding(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Lưu khảo sát cá nhân hóa (POST /auth/onboarding). Trả về thông tin người dùng đã cập nhật."""
+        if self.use_mock:
+            return {
+                "id": 1,
+                "email": "mock@example.com",
+                "full_name": "Người dùng mẫu",
+                "occupation": payload.get("occupation"),
+                "main_goal": payload.get("main_goal"),
+                "interests": payload.get("interests", []),
+                "health_status": payload.get("health_status"),
+                "health_note": payload.get("health_note"),
+                "onboarding_completed": True,
+            }
+        return self._request("POST", "/auth/onboarding", json=payload)
 
     def update_profile(self, profile_data: Dict[str, Any]) -> Dict[str, Any]:
         if self.use_mock:
@@ -373,7 +390,7 @@ class APIClient:
         """Dùng JWT nhận từ Google để lấy thông tin người dùng."""
         if self.use_mock:
             self.token = "mock_google_token"
-            return {"id": 1, "email": "google.user@example.com", "full_name": "Google User"}
+            return {"id": 1, "email": "google.user@example.com", "full_name": "Google User","onboarding_completed": False}
         self.token = token
         return self._request("GET", "/auth/me")
     

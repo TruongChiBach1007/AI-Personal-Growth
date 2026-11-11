@@ -23,6 +23,14 @@ class User(SQLModel, table=True):
     telegram_link_code: Optional[str] = Field(default=None, max_length=32, index=True)
     created_at: datetime = Field(default_factory=utc_now)
     google_sub: Optional[str] = Field(default=None, max_length=255, index=True, unique=True)
+    # --- Khảo sát cá nhân hóa (onboarding). Tất cả để Optional để ALTER TABLE an toàn trên DB cũ ---
+    occupation: Optional[str] = Field(default=None, max_length=255)
+    main_goal: Optional[str] = Field(default=None, sa_column=Column(Text))
+    interests_json: Optional[str] = Field(default=None, sa_column=Column(Text))  # JSON list
+    health_status: Optional[str] = Field(default=None, max_length=64)
+    health_note: Optional[str] = Field(default=None, sa_column=Column(Text))
+    # False = tài khoản mới chưa làm khảo sát; True = đã làm; None = tài khoản cũ (không bắt buộc khảo sát)
+    onboarding_completed: Optional[bool] = Field(default=None)
 
 
 class Pillar(SQLModel, table=True):

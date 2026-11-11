@@ -1,6 +1,8 @@
 import streamlit as st
 
-from ui import setup_page
+from html import escape
+
+from ui import first_name, render_personal_summary, setup_page
 
 st.set_page_config(
     page_title="AI Personal OS · Không gian phát triển cá nhân",
@@ -11,20 +13,42 @@ st.set_page_config(
 
 setup_page()
 
-st.markdown(
-    """
-    <div class="eyebrow">PERSONAL OPERATING SYSTEM</div>
-    <div class="hero-panel">
-        <div class="hero-kicker">Your goals, with a clear direction</div>
-        <div class="hero-title">Biến mục tiêu lớn thành tiến bộ mỗi ngày.</div>
-        <div class="hero-copy">Một không gian duy nhất để định hướng cuộc sống, phân rã mục tiêu, theo dõi thói quen và ghi nhận những gì bạn thực sự hoàn thành.</div>
-        <div class="hero-chip">✦ Plan with intention · Execute with evidence</div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+user = st.session_state.get("user") or {}
+is_logged_in = bool(st.session_state.get("logged_in", False) and user)
 
-st.markdown('<div class="section-heading"><span class="section-dot"></span><h2 style="margin:0">Một hệ thống. Bốn bước phát triển.</h2></div>', unsafe_allow_html=True)
+if is_logged_in:
+    occupation = (user.get("occupation") or "").strip()
+    main_goal = (user.get("main_goal") or "").strip()
+    goal_preview = main_goal if len(main_goal) <= 160 else main_goal[:157].rstrip() + "..."
+    chip_html = f'<div class="hero-chip">✦ {escape(occupation)}</div>' if occupation else ""
+    st.markdown(
+        f'<div class="eyebrow">TỔNG QUAN</div>'
+        f'<div class="hero-panel">'
+        f'<div class="hero-kicker">Welcome back</div>'
+        f'<div class="hero-title">Welcome, {escape(first_name(user))}</div>'
+        f'<div class="hero-copy">{escape(goal_preview) if goal_preview else "Hãy cùng biến mục tiêu lớn thành tiến bộ mỗi ngày."}</div>'
+        f'{chip_html}'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+    with st.container(border=True):
+        st.markdown("### Thông tin cá nhân")
+        st.caption("Lấy từ khảo sát ban đầu. Dùng để cá nhân hóa mục tiêu và kế hoạch của bạn.")
+        render_personal_summary(user)
+    st.markdown("<br>", unsafe_allow_html=True)
+else:
+    st.markdown(
+        """
+        <div class="eyebrow">PERSONAL OPERATING SYSTEM</div>
+        <div class="hero-panel">
+            <div class="hero-kicker">Your goals, with a clear direction</div>
+            <div class="hero-title">Biến mục tiêu lớn thành tiến bộ mỗi ngày.</div>
+            <div class="hero-copy">Một không gian duy nhất để định hướng cuộc sống, phân rã mục tiêu, theo dõi thói quen và ghi nhận những gì bạn thực sự hoàn thành.</div>
+            <div class="hero-chip">✦ Plan with intention · Execute with evidence</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 st.caption("Tổ chức tầm nhìn, giữ nhịp thực thi và nhìn thấy tiến bộ của chính mình.")
 
 c1, c2, c3 = st.columns(3, gap="large")

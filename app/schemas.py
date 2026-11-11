@@ -16,7 +16,15 @@ class UserRegister(BaseModel):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+HealthStatusCode = Literal["healthy", "low_activity", "chronic", "recovering", "prefer_not_say"]
 
+class OnboardingRequest(BaseModel):
+    """Khảo sát cá nhân hóa sau khi tạo tài khoản mới."""
+    occupation: str = Field(min_length=2, max_length=255, description="Nghề nghiệp hiện tại")
+    main_goal: str = Field(min_length=5, max_length=2000, description="Mục tiêu lớn nhất")
+    interests: list[str] = Field(default_factory=list, max_length=20, description="Sở thích")
+    health_status: HealthStatusCode = Field(description="Tình trạng sức khỏe (mã cố định)")
+    health_note: Optional[str] = Field(default=None, max_length=1000)
 class UserProfileUpdate(BaseModel):
     full_name: Optional[str] = None
     timezone: Optional[str] = "Asia/Ho_Chi_Minh"

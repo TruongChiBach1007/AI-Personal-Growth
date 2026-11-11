@@ -7,9 +7,11 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-from ui import setup_page
+from ui import setup_page, needs_onboarding
 
 setup_page()
+
+# Đăng nhập Google qua token (thường đã được xử lý trong init_app_state, đây là dự phòng)
 google_token = st.query_params.get("google_token")
 if google_token:
     try:
@@ -17,15 +19,18 @@ if google_token:
         st.session_state.logged_in = True
         st.session_state.user = user
         st.query_params.clear()
-        st.switch_page("pages/Dashboard.py")
+        # Tài khoản mới phải làm khảo sát cá nhân hóa trước khi vào Dashboard.
+        st.switch_page("pages/Onboarding.py" if needs_onboarding() else "pages/Dashboard.py")
     except Exception as exc:
         st.query_params.clear()
         st.error(f"Đăng nhập Google thất bại: {exc}")
+
 st.markdown('<div class="eyebrow">YOUR PERSONAL WORKSPACE</div>', unsafe_allow_html=True)
 st.title("Chào mừng bạn quay trở lại")
 st.markdown('<div class="page-description">Đăng nhập để tiếp tục hành trình phát triển cá nhân, hoặc tạo tài khoản mới trong vài bước.</div>', unsafe_allow_html=True)
 st.divider()
 _, center, _ = st.columns([0.65, 1.7, 0.65])
+
 # ➕ MỚI: thông báo lỗi trả về từ luồng Google
 GOOGLE_ERRORS = {
     "invalid_state": "Phiên đăng nhập Google đã hết hạn. Vui lòng thử lại.",
@@ -98,7 +103,8 @@ with center:
                             st.session_state.logged_in = True
                             st.session_state.user = response.get("user", {"username": username.strip()})
                             st.success("Đăng nhập thành công. Đang mở không gian cá nhân...")
-                            st.switch_page("pages/Dashboard.py")
+                            # Tài khoản mới phải làm khảo sát cá nhân hóa trước khi vào Dashboard.
+                            st.switch_page("pages/Onboarding.py" if needs_onboarding() else "pages/Dashboard.py")
                         except Exception as exc:
                             st.error(f"Không thể đăng nhập: {exc}")
 
@@ -112,15 +118,15 @@ with center:
                     reg_submit = st.form_submit_button("Tạo tài khoản", type="primary", use_container_width=True)
                 if reg_submit:
                     if not reg_user.strip() or not reg_email.strip() or not reg_pass:
-                        st.warning("Vui lòng điền đầy đủ tên đăng nhập, email và mật khẩu.")
+                        st.warning("Vui lòng điền đầy đủ họ tên, email và mật khẩu.")
                     else:
                         try:
                             st.session_state.api_client.register({
-                                "username": reg_user.strip(),
+                                "full_name": reg_user.strip(),
                                 "email": reg_email.strip(),
                                 "password": reg_pass,
                             })
-                            st.success("Tạo tài khoản thành công. Chuyển sang tab Đăng nhập để tiếp tục.")
+                            st.success("Tạo tài khoản thành công. Đăng nhập để bắt đầu khảo sát cá nhân hóa.")
                         except Exception as exc:
                             st.error(f"Không thể tạo tài khoản: {exc}")
         st.markdown('</div>', unsafe_allow_html=True)

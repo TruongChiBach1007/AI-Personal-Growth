@@ -214,6 +214,18 @@ def inject_styles() -> None:
         .legend-swatch { width:10px; height:10px; border-radius:3px; }
         .auth-panel { padding:1rem 0 .2rem; }
         .muted-small { color:var(--muted); font-size:.77rem; }
+        .profile-grid { display:grid; grid-template-columns:1fr 1fr; gap:.8rem; margin-top:.4rem; }
+        .profile-item { padding:.9rem 1rem; border-radius:14px; border:1px solid var(--line); background:var(--surface-soft); }
+        .profile-wide { grid-column: span 2; }
+        .profile-label { color:var(--muted); font-size:.68rem; text-transform:uppercase; letter-spacing:.1em; font-weight:800; }
+        .profile-value { color:var(--ink); font-weight:650; font-size:.93rem; line-height:1.5; margin-top:.3rem; }
+        .interest-row { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.4rem; }
+        .interest-chip { padding:.3rem .65rem; border-radius:999px; background:var(--accent-soft); color:#5b42c8; font-size:.76rem; font-weight:700; }
+        .survey-step { color:var(--accent); font-size:.72rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+        @media (max-width: 700px) {
+            .profile-grid { grid-template-columns:1fr; }
+            .profile-wide { grid-column: auto; }
+        }
         @media (max-width: 900px) {
             .block-container { padding-left:1.2rem; padding-right:1.2rem; }
             [data-testid="stSidebar"] { min-width:245px; max-width:245px; }
@@ -251,9 +263,8 @@ def _consume_google_token() -> None:
         profile = api.get_profile()  # GET /auth/me
         st.session_state.logged_in = True
         st.session_state.user = {
-            "id": profile.get("id"),
+            **profile,
             "username": profile.get("full_name") or profile.get("email") or "User",
-            "email": profile.get("email"),
         }
     except Exception:
         # Token không dùng được: xoá token và coi như chưa đăng nhập
@@ -326,11 +337,70 @@ def render_sidebar() -> None:
         st.markdown('<div class="side-footnote" style="margin-top:1.6rem">AI Personal OS · Phiên bản 2.0</div>', unsafe_allow_html=True)
 
 
-def setup_page() -> None:
-    """Shared setup called at the top of every page."""
+ONBOARDING_PAGE = "pages/Onboarding.py"
+
+
+def needs_onboarding() -> bool:
+    """Tài khoản mới (onboarding_completed == False) cần làm khảo sát trước khi dùng app.
+    Tài khoản cũ có giá trị None nên không bị chặn."""
+    user = st.session_state.get("user") or {}
+    return bool(st.session_state.get("logged_in", False)) and user.get("onboarding_completed") is False
+
+
+def setup_page(enforce_onboarding: bool = True) -> None:
+    """Shared setup called at the top of every page.
+
+    enforce_onboarding=False chỉ dùng cho trang khảo sát chính nó, tránh vòng lặp chuyển trang.
+    """
     init_app_state()
+    if enforce_onboarding and needs_onboarding():
+        st.switch_page(ONBOARDING_PAGE)
     inject_styles()
     render_sidebar()
+
+
+# --- Dữ liệu khảo sát dùng chung giữa trang khảo sát và Tổng quan ---
+INTEREST_OPTIONS = [
+    "Đọc sách", "Thể thao / Chạy bộ", "Âm nhạc", "Nấu ăn", "Du lịch",
+    "Công nghệ", "Nghệ thuật / Thiết kế", "Viết lách", "Thiền / Yoga", "Chơi game",
+]
+
+HEALTH_OPTIONS = {
+    "healthy": "Khỏe mạnh, không có vấn đề đáng lo",
+    "low_activity": "Ít vận động, thường xuyên mệt mỏi",
+    "chronic": "Có bệnh mạn tính đang theo dõi",
+    "recovering": "Đang hồi phục sau bệnh hoặc chấn thương",
+    "prefer_not_say": "Tôi không muốn chia sẻ",
+}
+
+
+def first_name(user: dict) -> str:
+    """Lấy tên gọi (từ cuối của họ và tên, theo cách xưng hô tiếng Việt)."""
+    full = str((user or {}).get("full_name") or "").strip()
+    if full:
+        return full.split()[-1]
+    return str((user or {}).get("username") or "bạn")
+
+
+def render_personal_summary(user: dict) -> None:
+    """Thẻ thông tin cá nhân lấy từ khảo sát."""
+    occupation = escape(str(user.get("occupation") or "Chưa cập nhật"))
+    main_goal = escape(str(user.get("main_goal") or "Chưa cập nhật"))
+    health_label = HEALTH_OPTIONS.get(user.get("health_status") or "", "Chưa cập nhật")
+    health_note = (user.get("health_note") or "").strip()
+    interests = user.get("interests") or []
+    chips = "".join(f'<span class="interest-chip">{escape(str(i))}</span>' for i in interests) or \
+        '<span class="muted-small">Chưa chọn sở thích</span>'
+    health_html = escape(health_label) + (f'<div class="muted-small">{escape(health_note)}</div>' if health_note else "")
+    st.markdown(
+        f'<div class="profile-grid">'
+        f'<div class="profile-item"><div class="profile-label">Nghề nghiệp</div><div class="profile-value">{occupation}</div></div>'
+        f'<div class="profile-item"><div class="profile-label">Sức khỏe</div><div class="profile-value">{health_html}</div></div>'
+        f'<div class="profile-item profile-wide"><div class="profile-label">Mục tiêu lớn nhất</div><div class="profile-value">{main_goal}</div></div>'
+        f'<div class="profile-item profile-wide"><div class="profile-label">Sở thích</div><div class="interest-row">{chips}</div></div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
 
 def flatten_goal_tree(nodes, depth: int = 0):
     """Duỗi cây mục tiêu thành danh sách (độ sâu, nút) theo thứ tự hiển thị."""

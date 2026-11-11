@@ -3,7 +3,7 @@ import secrets
 from datetime import timedelta
 from typing import Optional
 from urllib.parse import urlencode
-
+from app.schemas import APIResponse, UserRegister, UserLogin, UserProfileUpdate, OnboardingRequest
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -17,6 +17,23 @@ from app.models import User
 from app.schemas import APIResponse, UserRegister, UserLogin, UserProfileUpdate
 
 router = APIRouter(prefix="/auth", tags=["1. Auth & Profile"])
+def _user_public(user: User) -> dict:
+    """Thông tin người dùng trả về cho client, gồm cả kết quả khảo sát cá nhân hóa."""
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "timezone": user.timezone,
+        "free_hours_per_day": user.free_hours_per_day,
+        "rest_days": json.loads(user.rest_days_json),
+        "telegram_chat_id": user.telegram_chat_id,
+        "occupation": user.occupation,
+        "main_goal": user.main_goal,
+        "interests": json.loads(user.interests_json or "[]"),
+        "health_status": user.health_status,
+        "health_note": user.health_note,
+        "onboarding_completed": user.onboarding_completed,
+    }
 
 @router.post("/register", response_model=APIResponse)
 def register(payload: UserRegister, session: Session = Depends(get_session)):
@@ -26,7 +43,7 @@ def register(payload: UserRegister, session: Session = Depends(get_session)):
     user = User(
         email=payload.email,
         full_name=payload.full_name,
-        hashed_password=get_password_hash(payload.password)
+        hashed_password=get_password_hash(payload.password),onboarding_completed=False,
     )
     session.add(user)
     session.commit()
@@ -35,15 +52,9 @@ def register(payload: UserRegister, session: Session = Depends(get_session)):
     return APIResponse(data={
         "access_token": token,
         "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "timezone": user.timezone,
-            "free_hours_per_day": user.free_hours_per_day,
-            "rest_days": json.loads(user.rest_days_json)
-        }
-    })
+        "user": _user_public(user),
+    }
+    )
 
 @router.post("/login", response_model=APIResponse)
 def login(payload: UserLogin, session: Session = Depends(get_session)):
@@ -54,28 +65,14 @@ def login(payload: UserLogin, session: Session = Depends(get_session)):
     return APIResponse(data={
         "access_token": token,
         "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "timezone": user.timezone,
-            "free_hours_per_day": user.free_hours_per_day,
-            "rest_days": json.loads(user.rest_days_json),
-            "telegram_chat_id": user.telegram_chat_id
-        }
+        "user": _user_public(user),
     })
 
 @router.get("/me", response_model=APIResponse)
 def get_me(current_user: User = Depends(get_current_user)):
     return APIResponse(data={
-        "id": current_user.id,
-        "email": current_user.email,
-        "full_name": current_user.full_name,
-        "timezone": current_user.timezone,
-        "free_hours_per_day": current_user.free_hours_per_day,
-        "rest_days": json.loads(current_user.rest_days_json),
-        "telegram_chat_id": current_user.telegram_chat_id,
-        "telegram_link_code": current_user.telegram_link_code
+        **_user_public(current_user),
+        "telegram_link_code": current_user.telegram_link_code,
     })
 
 @router.put("/me", response_model=APIResponse)
@@ -102,6 +99,26 @@ def update_profile(
         "free_hours_per_day": current_user.free_hours_per_day,
         "rest_days": json.loads(current_user.rest_days_json)
     })
+
+@router.post("/onboarding", response_model=APIResponse)
+def complete_onboarding(
+    payload: OnboardingRequest,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Lưu kết quả khảo sát cá nhân hóa và đánh dấu đã hoàn thành."""
+    current_user.occupation = payload.occupation.strip()
+    current_user.main_goal = payload.main_goal.strip()
+    current_user.interests_json = json.dumps(
+        [i.strip() for i in payload.interests if i and i.strip()], ensure_ascii=False
+    )
+    current_user.health_status = payload.health_status
+    current_user.health_note = (payload.health_note or "").strip() or None
+    current_user.onboarding_completed = True
+    session.add(current_user)
+    session.commit()
+    session.refresh(current_user)
+    return APIResponse(data=_user_public(current_user))
 
 @router.post("/telegram-link-code", response_model=APIResponse)
 def generate_telegram_code(
@@ -205,6 +222,7 @@ def google_callback(
             email=email,
             full_name=(info.get("name") or email.split("@")[0])[:150],
             hashed_password=get_password_hash(secrets.token_urlsafe(32)),
+            onboarding_completed=False,
         )
         session.add(user)
         session.commit()

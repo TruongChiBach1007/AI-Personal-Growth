@@ -50,3 +50,4 @@
 
 ### 1.4. Tự tạo thêm Catalog riêng (`POST /pillars`)
 - 4 trụ cột chỉ đóng vai trò là 4 Catalog gợi ý ban đầu. Người dùng có thể gọi `POST /pillars` (`code`, `name`, `description`) để tạo thêm bất kỳ danh mục nào phù hợp với bản thân.
+### 1.5. Khảo sát cá nhân hóa sau khi tạo tài khoản (POST /auth/onboarding)
