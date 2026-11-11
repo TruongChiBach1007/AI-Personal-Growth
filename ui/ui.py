@@ -286,6 +286,7 @@ def render_sidebar() -> None:
         st.page_link("pages/AI_Planner.py", label="AI Planner", icon="🧠")
         st.page_link("pages/Evidence.py", label="Gửi minh chứng", icon="📎")
         st.page_link("pages/Life_Audit.py", label="Life Audit", icon="🧭")
+        st.page_link("pages/Weekly_Review.py", label="Weekly Review", icon="📈")
         st.page_link("pages/Profile.py", label="Hồ sơ & Telegram", icon="👤")
 
         st.markdown('<div class="side-label">Tài khoản</div>', unsafe_allow_html=True)
@@ -331,6 +332,13 @@ def setup_page() -> None:
     inject_styles()
     render_sidebar()
 
+def flatten_goal_tree(nodes, depth: int = 0):
+    """Duỗi cây mục tiêu thành danh sách (độ sâu, nút) theo thứ tự hiển thị."""
+    rows = []
+    for node in nodes or []:
+        rows.append((depth, node))
+        rows.extend(flatten_goal_tree(node.get("children", []), depth + 1))
+    return rows
 
 def page_heading(eyebrow: str, title: str, description: str) -> None:
     st.markdown(

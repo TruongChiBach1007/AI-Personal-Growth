@@ -376,3 +376,48 @@ class APIClient:
             return {"id": 1, "email": "google.user@example.com", "full_name": "Google User"}
         self.token = token
         return self._request("GET", "/auth/me")
+    
+    # --- GOAL CREATE / EDIT / TREE (Đồng: Ngày 7–9) ---
+    def get_goal_trees(self) -> List[Dict[str, Any]]:
+        """Cây mục tiêu đầy đủ năm → tháng → tuần → ngày (GET /goals/tree)."""
+        if self.use_mock:
+            today = date.today().isoformat()
+            return [{
+                "id": 301, "title": "Đọc 24 cuốn sách phát triển bản thân", "level": "year",
+                "goal_type": "measurable", "target_value": 24, "current_value": 8, "unit": "quyển",
+                "progress_percent": 33.3, "is_locked": True, "version": 1, "deadline": "2026-12-31",
+                "tasks": [],
+                "children": [{
+                    "id": 302, "title": "Đọc 2 cuốn mỗi tháng", "level": "month",
+                    "goal_type": "measurable", "target_value": 2, "current_value": 1, "unit": "quyển",
+                    "progress_percent": 50.0, "is_locked": True, "version": 1, "deadline": "2026-11-30",
+                    "tasks": [{"id": 1, "title": "Đọc 15 trang Thiết kế Hệ thống", "due_date": today,
+                               "status": "pending", "target_value": 15, "completed_value": 0, "unit": "trang"}],
+                    "children": [],
+                }],
+            }]
+        return self._request("GET", "/goals/tree") or []
+
+    def create_goal(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Tạo mục tiêu thủ công, backend tự phân rã (POST /goals). Chưa khóa."""
+        if self.use_mock:
+            return {"year_goal_id": 999, "title": payload.get("title", "")}
+        return self._request("POST", "/goals", json=payload)
+
+    def update_goal(self, goal_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Sửa mục tiêu CHƯA khóa (PUT /goals/{id}). Backend yêu cầu đủ trường của GoalCreateRequest."""
+        if self.use_mock:
+            return {"goal_id": goal_id, "title": payload.get("title", "")}
+        return self._request("PUT", f"/goals/{goal_id}", json=payload)
+
+    # --- WEEKLY REVIEW (Đồng: Ngày 18–19) ---
+    def get_weekly_review_ai(self, metrics: Dict[str, Any]) -> Dict[str, Any]:
+        """Nhận xét tuần do AI/quy tắc sinh ra (POST /planner/weekly-review-ai)."""
+        if self.use_mock:
+            return {
+                "summary": "Tuần này bạn hoàn thành khoảng 60% nhiệm vụ đã lên kế hoạch.",
+                "insights": ["Thói quen buổi sáng được giữ đều đặn.", "Một số nhiệm vụ đọc sách bị trễ."],
+                "next_week_suggestions": ["Giữ nguyên Hard Habit.", "Giảm bớt khối lượng đọc vào ngày bận."],
+                "engine": "mock",
+            }
+        return self._request("POST", "/planner/weekly-review-ai", json=metrics)
