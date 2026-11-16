@@ -15,7 +15,8 @@ import app.models  # noqa: F401 - Nạp toàn bộ 11 bảng vào SQLModel.metad
 config = context.config
 
 # Lấy DATABASE_URL tự động từ app/core/config.py (.env)
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# Escape "%" (vd mật khẩu có ký tự đặc biệt đã URL-encode như %40) để configparser không báo lỗi
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -28,6 +29,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        compare_type=True,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -45,6 +47,7 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            compare_type=True,
         )
         with context.begin_transaction():
             context.run_migrations()

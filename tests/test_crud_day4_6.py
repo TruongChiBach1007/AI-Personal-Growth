@@ -261,3 +261,69 @@ def test_4_crud_evidence_and_notification_dedup(session: Session):
         crud.goal.remove(session, id=goal.id)
     finally:
         crud.user.remove(session, id=temp_user.id)
+
+
+def test_5_update_can_set_none(session: Session):
+    """update() phải cho phép gán NULL (vd: xóa mã liên kết Telegram sau khi liên kết)."""
+    user = crud.user.create(
+        session,
+        obj_in={
+            "email": f"none_{uuid.uuid4().hex[:6]}@test.com",
+            "full_name": "None User",
+            "hashed_password": "pwd",
+            "telegram_link_code": "ABC123",
+        },
+    )
+    try:
+        user = crud.user.update(
+            session, db_obj=user, obj_in={"telegram_link_code": None, "telegram_chat_id": "99"}
+        )
+        assert user.telegram_link_code is None
+        assert user.telegram_chat_id == "99"
+    finally:
+        crud.user.remove(session, id=user.id)
+
+
+def test_6_duplicate_pillar_code_rejected(session: Session):
+    """Một user không được có 2 trụ cột trùng code."""
+    from sqlalchemy.exc import IntegrityError
+
+    user = crud.user.create(
+        session,
+        obj_in={
+            "email": f"dup_{uuid.uuid4().hex[:6]}@test.com",
+            "full_name": "Dup User",
+            "hashed_password": "pwd",
+        },
+    )
+    try:
+        crud.pillar.create(session, obj_in={"user_id": user.id, "code": "dup", "name": "A"})
+        with pytest.raises(IntegrityError):
+            crud.pillar.create(session, obj_in={"user_id": user.id, "code": "dup", "name": "B"})
+        session.rollback()
+    finally:
+        crud.user.remove(session, id=user.id)
+
+
+def test_7_delete_user_cascades(session: Session):
+    """Xóa user phải xóa luôn goal/task liên quan (ON DELETE CASCADE)."""
+    user = crud.user.create(
+        session,
+        obj_in={
+            "email": f"cas_{uuid.uuid4().hex[:6]}@test.com",
+            "full_name": "Cascade User",
+            "hashed_password": "pwd",
+        },
+    )
+    pillar_id = crud.pillar.get_for_user(session)[0].id
+    goal = crud.goal.create(
+        session, obj_in={"user_id": user.id, "pillar_id": pillar_id, "title": "G"}
+    )
+    task = crud.task.create(
+        session, obj_in={"user_id": user.id, "goal_id": goal.id, "title": "T"}
+    )
+    goal_id, task_id = goal.id, task.id
+    crud.user.remove(session, id=user.id)
+    session.expire_all()
+    assert crud.goal.get(session, goal_id) is None
+    assert crud.task.get(session, task_id) is None

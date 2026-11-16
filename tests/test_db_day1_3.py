@@ -1,8 +1,10 @@
-import os
 import pytest
 from datetime import date
-from sqlmodel import SQLModel, Session, create_engine, select
+from sqlalchemy import text
+from sqlmodel import SQLModel, Session, select
 from sqlalchemy.exc import IntegrityError
+
+from app.core.db import engine
 
 from app.models import (
     User,
@@ -21,14 +23,19 @@ from app.models import (
 
 @pytest.fixture(name="session")
 def session_fixture():
-    # Sử dụng database URL cấu hình hoặc mặc định SQLite in-memory cho test
-    test_db_url = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
-    connect_args = {"check_same_thread": False} if test_db_url.startswith("sqlite") else {}
-    engine = create_engine(test_db_url, echo=False, connect_args=connect_args)
-    SQLModel.metadata.create_all(engine)
+    """Dùng engine MySQL của app (database *_test do conftest.py trỏ tới), xóa sạch dữ liệu trước/sau mỗi test."""
+    _wipe_all_tables()
     with Session(engine) as session:
         yield session
-    SQLModel.metadata.drop_all(engine)
+    _wipe_all_tables()
+
+
+def _wipe_all_tables() -> None:
+    with engine.begin() as conn:
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in SQLModel.metadata.sorted_tables:
+            conn.execute(table.delete())
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
 
 
 def test_1_verify_all_11_tables_created(session: Session):
@@ -138,3 +145,24 @@ def test_4_anti_duplicate_evidence_and_notification_dedup(session: Session):
     )
     session.add(ev1)
     session.commit()
+
+    # Nộp lại đúng file đó (cùng user + task + hash) phải bị chặn
+    session.add(
+        Evidence(
+            user_id=user.id,
+            task_id=task.id,
+            file_path_or_url="/uploads/file1_copy.png",
+            file_hash="hash_abc123",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+    # Chống gửi trùng thông báo bằng dedup_key
+    session.add(Notification(user_id=user.id, dedup_key="morning_1_2026-11-11"))
+    session.commit()
+    session.add(Notification(user_id=user.id, dedup_key="morning_1_2026-11-11"))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()

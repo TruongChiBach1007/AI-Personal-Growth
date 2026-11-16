@@ -42,7 +42,7 @@ class CRUDBase(Generic[ModelType]):
             update_data = obj_in.model_dump(exclude_unset=True)
 
         for field, value in update_data.items():
-            if hasattr(db_obj, field) and value is not None:
+            if hasattr(db_obj, field):
                 setattr(db_obj, field, value)
 
         session.add(db_obj)

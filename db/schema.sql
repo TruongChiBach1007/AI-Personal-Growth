@@ -1,6 +1,6 @@
 -- ============================================================================
 -- AI PERSONAL OPERATING SYSTEM - DATABASE SCHEMA (MySQL 8.0+)
--- Đồng bộ 100% với app/models.py (SQLModel)
+-- Tài liệu tham khảo, tương đương app/models.py. Nguồn chuẩn để dựng DB: Alembic (alembic upgrade head).
 -- Phụ trách: Duy (Database Master)
 -- ============================================================================
 
@@ -27,6 +27,7 @@ CREATE TABLE users (
     evening_reminder_time VARCHAR(10) NOT NULL DEFAULT '21:30',
     telegram_chat_id VARCHAR(64) NULL UNIQUE,
     telegram_link_code VARCHAR(32) NULL,
+    google_sub VARCHAR(255) NULL UNIQUE,
     occupation VARCHAR(255) NULL,
     main_goal TEXT NULL,
     interests_json TEXT NULL,
@@ -48,6 +49,7 @@ CREATE TABLE pillars (
     name VARCHAR(150) NOT NULL,
     description TEXT NULL,
     CONSTRAINT fk_pillars_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT uq_pillars_user_code UNIQUE (user_id, code),
     INDEX idx_pillars_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

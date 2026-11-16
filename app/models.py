@@ -35,8 +35,9 @@ class User(SQLModel, table=True):
 
 class Pillar(SQLModel, table=True):
     __tablename__ = "pillars"
+    __table_args__ = (UniqueConstraint("user_id", "code", name="uq_pillars_user_code"),)
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: Optional[int] = Field(default=None, foreign_key="users.id", index=True)  # None = Catalog mặc định hệ thống, có user_id = Catalog tự tạo
+    user_id: Optional[int] = Field(default=None, foreign_key="users.id", index=True, ondelete="CASCADE")  # None = Catalog mặc định hệ thống, có user_id = Catalog tự tạo
     code: str = Field(max_length=50)
     name: str = Field(max_length=150)
     description: str = Field(default="Danh mục phân loại mục tiêu (Catalog)", sa_column=Column(Text))
@@ -45,8 +46,8 @@ class Pillar(SQLModel, table=True):
 class LifeAudit(SQLModel, table=True):
     __tablename__ = "life_audits"
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True, foreign_key="users.id")
-    pillar_id: int = Field(index=True, foreign_key="pillars.id")
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    pillar_id: int = Field(index=True, foreign_key="pillars.id", ondelete="CASCADE")
     score: int = Field(default=5)  # 1 - 10
     current_state: str = Field(default="", sa_column=Column(Text))
     gap: str = Field(default="", sa_column=Column(Text))
@@ -57,9 +58,9 @@ class LifeAudit(SQLModel, table=True):
 class Goal(SQLModel, table=True):
     __tablename__ = "goals"
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True, foreign_key="users.id")
-    pillar_id: int = Field(index=True, foreign_key="pillars.id")
-    parent_id: Optional[int] = Field(default=None, index=True, foreign_key="goals.id")
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    pillar_id: int = Field(index=True, foreign_key="pillars.id", ondelete="RESTRICT")
+    parent_id: Optional[int] = Field(default=None, index=True, foreign_key="goals.id", ondelete="CASCADE")
     title: str = Field(max_length=255)
     description: str = Field(default="", sa_column=Column(Text))
     level: str = Field(default="year", max_length=20, index=True)  # year | month | week | day | sprint
@@ -83,11 +84,11 @@ class Goal(SQLModel, table=True):
 class Milestone(SQLModel, table=True):
     __tablename__ = "milestones"
     id: Optional[int] = Field(default=None, primary_key=True)
-    goal_id: int = Field(index=True, foreign_key="goals.id")
+    goal_id: int = Field(index=True, foreign_key="goals.id", ondelete="CASCADE")
     title: str = Field(max_length=255)
     order_index: int = Field(default=1)
     estimated_hours: float = Field(default=2.0)
-    depends_on_id: Optional[int] = Field(default=None, foreign_key="milestones.id")
+    depends_on_id: Optional[int] = Field(default=None, foreign_key="milestones.id", ondelete="SET NULL")
     deadline: date = Field(default_factory=date.today, index=True)
     is_completed: bool = Field(default=False)
 
@@ -95,9 +96,9 @@ class Milestone(SQLModel, table=True):
 class Task(SQLModel, table=True):
     __tablename__ = "tasks"
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True, foreign_key="users.id")
-    goal_id: int = Field(index=True, foreign_key="goals.id")  # Liên kết tới goal tuần/ngày/sprint
-    milestone_id: Optional[int] = Field(default=None, index=True, foreign_key="milestones.id")
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    goal_id: int = Field(index=True, foreign_key="goals.id", ondelete="CASCADE")  # Liên kết tới goal tuần/ngày/sprint
+    milestone_id: Optional[int] = Field(default=None, index=True, foreign_key="milestones.id", ondelete="SET NULL")
     title: str = Field(max_length=255)
     due_date: date = Field(index=True, default_factory=date.today)
     estimated_minutes: int = Field(default=60)
@@ -116,9 +117,9 @@ class Task(SQLModel, table=True):
 class Progress(SQLModel, table=True):
     __tablename__ = "progress"
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True, foreign_key="users.id")
-    goal_id: int = Field(index=True, foreign_key="goals.id")
-    task_id: Optional[int] = Field(default=None, index=True, foreign_key="tasks.id")
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    goal_id: int = Field(index=True, foreign_key="goals.id", ondelete="CASCADE")
+    task_id: Optional[int] = Field(default=None, index=True, foreign_key="tasks.id", ondelete="SET NULL")
     delta_value: float = Field(default=0.0)
     new_value: float = Field(default=0.0)
     source: str = Field(default="web", max_length=32)  # web | telegram | ai_vision
@@ -129,8 +130,8 @@ class Progress(SQLModel, table=True):
 class PlanRevision(SQLModel, table=True):
     __tablename__ = "plan_revisions"
     id: Optional[int] = Field(default=None, primary_key=True)
-    goal_id: int = Field(index=True, foreign_key="goals.id")
-    user_id: int = Field(index=True, foreign_key="users.id")
+    goal_id: int = Field(index=True, foreign_key="goals.id", ondelete="CASCADE")
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     version: int
     reason: str = Field(sa_column=Column(Text, nullable=False))
     previous_snapshot_json: str = Field(sa_column=Column(Text, nullable=False))
@@ -144,8 +145,8 @@ class Evidence(SQLModel, table=True):
         UniqueConstraint("user_id", "task_id", "file_hash", name="uq_evidence_user_task_hash"),
     )
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True, foreign_key="users.id")
-    task_id: int = Field(index=True, foreign_key="tasks.id")
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    task_id: int = Field(index=True, foreign_key="tasks.id", ondelete="CASCADE")
     evidence_type: str = Field(default="image", max_length=32)  # image | document | link | note
     file_path_or_url: str = Field(max_length=500)
     file_hash: Optional[str] = Field(default=None, max_length=64, index=True)
@@ -160,7 +161,7 @@ class Evidence(SQLModel, table=True):
 class Notification(SQLModel, table=True):
     __tablename__ = "notifications"
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True, foreign_key="users.id")
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     notification_type: str = Field(default="morning_digest", max_length=50)  # morning_digest | evening_summary | weekly_review
     dedup_key: str = Field(max_length=150, unique=True, index=True)  # Khóa duy nhất chống gửi trùng
     message_text: str = Field(default="", sa_column=Column(Text))
@@ -175,7 +176,7 @@ class Notification(SQLModel, table=True):
 class Review(SQLModel, table=True):
     __tablename__ = "reviews"
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True, foreign_key="users.id")
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     review_type: str = Field(default="weekly", max_length=32)  # daily | weekly | monthly | yearly
     period_start: date = Field(index=True)
     period_end: date
@@ -184,3 +185,14 @@ class Review(SQLModel, table=True):
     summary_stats_json: str = Field(default="{}", sa_column=Column(Text))
     ai_feedback: Optional[str] = Field(default=None, sa_column=Column(Text))
     created_at: datetime = Field(default_factory=utc_now)
+
+
+# Ép mọi bảng dùng InnoDB + utf8mb4 (tiếng Việt, emoji) bất kể charset mặc định của server MySQL
+for _table in SQLModel.metadata.tables.values():
+    _table.kwargs.update(
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        }
+    )

@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "AI Personal Operating System"
-    DATABASE_URL: str = "sqlite:///./personal_os_dev.db"
+    DATABASE_URL: str = "mysql+pymysql://posuser:pos_pass_123@localhost:3306/personal_os?charset=utf8mb4"
     SECRET_KEY: str = "super-secret-jwt-key-change-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/auth/google/callback"
     FRONTEND_URL: str = "http://localhost:8501"
-    GEMINI_API_KEY: str = "AQ.Ab8RN6KWXrPRpoY_nu2Vy7-bOENm4ckEyZ7GX4zYZv1I6HPHbg"
+    GEMINI_API_KEY: str = ""  # đặt trong .env, KHÔNG hardcode
     GEMINI_MODEL_TEXT: str = "gemini-2.5-flash"
     GEMINI_MODEL_VISION: str = "gemini-2.5-flash"
     # Ngưỡng AI Vision & giới hạn upload (khớp với .env.example)
