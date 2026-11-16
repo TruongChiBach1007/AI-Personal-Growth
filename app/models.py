@@ -88,6 +88,9 @@ class Goal(SQLModel, table=True):
 
 class Milestone(SQLModel, table=True):
     __tablename__ = "milestones"
+    __table_args__ = (
+        Index("ix_milestones_goal_completed_deadline", "goal_id", "is_completed", "deadline"),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     goal_id: int = Field(index=True, foreign_key="goals.id", ondelete="CASCADE")
     title: str = Field(max_length=255)
@@ -103,6 +106,7 @@ class Task(SQLModel, table=True):
     __table_args__ = (
         Index("ix_tasks_user_due_priority", "user_id", "due_date", "is_hard_habit", "priority_rank"),
         Index("ix_tasks_user_due_status", "user_id", "due_date", "status"),
+        Index("ix_tasks_user_due_reason", "user_id", "due_date", "incomplete_reason_type"),
         Index("ix_tasks_goal_due", "goal_id", "due_date"),
     )
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -188,6 +192,9 @@ class Notification(SQLModel, table=True):
 
 class Review(SQLModel, table=True):
     __tablename__ = "reviews"
+    __table_args__ = (
+        Index("ix_reviews_user_type_period", "user_id", "review_type", "period_start"),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     review_type: str = Field(default="weekly", max_length=32)  # daily | weekly | monthly | yearly

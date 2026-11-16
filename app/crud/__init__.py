@@ -1,7 +1,7 @@
 import json
-from datetime import date
-from typing import Any, Dict, List, Optional
-from sqlalchemy import text
+from datetime import date, timedelta
+from typing import Any, Dict, List, Optional, Sequence
+from sqlalchemy import func, text
 from sqlmodel import Session, select
 
 from app.crud.base import CRUDBase
@@ -19,6 +19,8 @@ from app.models import (
     Review,
     utc_now,
 )
+
+VALID_INCOMPLETE_REASONS = ("unwilling", "no_time", "unable")
 
 
 class CRUDUser(CRUDBase[User]):
@@ -270,7 +272,6 @@ class CRUDGoal(CRUDBase[Goal]):
         for g in root_goals:
             goals_by_pillar.setdefault(g.pillar_id, []).append(g)
 
-        # Lấy tất cả goal của user để map nhanh task_id -> pillar_id
         all_user_goals = session.exec(
             select(Goal).where(Goal.user_id == user_id)
         ).all()
@@ -323,6 +324,44 @@ class CRUDMilestone(CRUDBase[Milestone]):
             .order_by(Milestone.order_index.asc())
         )
         return list(session.exec(statement).all())
+
+    def get_delayed_by_user(
+        self,
+        session: Session,
+        user_id: int,
+        as_of_date: Optional[date] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        NGÀY 12 - 14: Lấy danh sách các Milestone chưa hoàn thành bị trễ hạn
+        (is_completed == False và deadline <= as_of_date) thuộc các mục tiêu của user.
+        """
+        cutoff_date = as_of_date or date.today()
+        statement = (
+            select(Milestone, Goal)
+            .join(Goal, Milestone.goal_id == Goal.id)
+            .where(Goal.user_id == user_id)
+            .where(Milestone.is_completed == False)  # noqa: E712
+            .where(Milestone.deadline <= cutoff_date)
+            .order_by(Milestone.deadline.asc(), Milestone.order_index.asc(), Milestone.id.asc())
+        )
+        rows = session.exec(statement).all()
+        delayed_list: List[Dict[str, Any]] = []
+        for ms, g in rows:
+            days_overdue = max(0, (cutoff_date - ms.deadline).days)
+            delayed_list.append(
+                {
+                    "milestone_id": ms.id,
+                    "title": ms.title,
+                    "goal_id": g.id,
+                    "goal_title": g.title,
+                    "pillar_id": g.pillar_id,
+                    "order_index": ms.order_index,
+                    "estimated_hours": float(ms.estimated_hours or 0.0),
+                    "deadline": str(ms.deadline),
+                    "days_overdue": days_overdue,
+                }
+            )
+        return delayed_list
 
 
 class CRUDTask(CRUDBase[Task]):
@@ -452,6 +491,247 @@ class CRUDTask(CRUDBase[Task]):
             )
         return results
 
+    # -------------------------------------------------------------------------
+    # NGÀY 12 - 14: TRUY VẤN CAPACITY PLANNING & GHI NHẬN LÝ DO CHƯA HOÀN THÀNH
+    # -------------------------------------------------------------------------
+    def record_incomplete_reason(
+        self,
+        session: Session,
+        *,
+        task_id: int,
+        user_id: int,
+        reason_type: str,
+        reason_note: Optional[str] = None,
+        new_status: str = "missed",
+    ) -> Optional[Task]:
+        """
+        Cập nhật lý do chưa hoàn thành cho Task (phân biệt: unwilling | no_time | unable).
+        """
+        if reason_type not in VALID_INCOMPLETE_REASONS:
+            raise ValueError(
+                f"incomplete_reason_type không hợp lệ: '{reason_type}'. "
+                f"Chỉ chấp nhận: {VALID_INCOMPLETE_REASONS}"
+            )
+        db_task = session.get(Task, task_id)
+        if not db_task or db_task.user_id != user_id:
+            return None
+
+        db_task.status = new_status
+        db_task.incomplete_reason_type = reason_type
+        db_task.incomplete_reason_note = reason_note
+        session.add(db_task)
+        session.commit()
+        session.refresh(db_task)
+        return db_task
+
+    def get_daily_workload_breakdown(
+        self,
+        session: Session,
+        user_id: int,
+        start_date: date,
+        end_date: date,
+        statuses: Sequence[str] = ("pending",),
+    ) -> Dict[str, Dict[str, Any]]:
+        """
+        Dùng SQL SUM(estimated_minutes) và COUNT(id) nhóm theo (due_date, is_hard_habit)
+        để tính tổng khối lượng công việc dự kiến từng ngày trong khoảng [start_date, end_date].
+        Tận dụng trực tiếp index `ix_tasks_user_due_status` và `ix_tasks_user_due_priority`.
+        """
+        breakdown: Dict[str, Dict[str, Any]] = {}
+        curr = start_date
+        while curr <= end_date:
+            d_str = str(curr)
+            breakdown[d_str] = {
+                "date": d_str,
+                "weekday": curr.weekday(),
+                "planned_minutes": 0,
+                "hard_habit_minutes": 0,
+                "standard_minutes": 0,
+                "tasks_count": 0,
+                "hard_habit_tasks_count": 0,
+                "standard_tasks_count": 0,
+            }
+            curr += timedelta(days=1)
+
+        statement = (
+            select(
+                Task.due_date,
+                Task.is_hard_habit,
+                func.coalesce(func.sum(Task.estimated_minutes), 0).label("total_minutes"),
+                func.count(Task.id).label("tasks_count"),
+            )
+            .where(Task.user_id == user_id)
+            .where(Task.due_date >= start_date)
+            .where(Task.due_date <= end_date)
+        )
+        if statuses:
+            statement = statement.where(Task.status.in_(list(statuses)))
+
+        statement = statement.group_by(Task.due_date, Task.is_hard_habit)
+        rows = session.exec(statement).all()
+
+        for due_dt, is_hard, total_min, cnt in rows:
+            d_str = str(due_dt)
+            if d_str not in breakdown:
+                continue
+            mins = int(total_min or 0)
+            count_val = int(cnt or 0)
+            breakdown[d_str]["planned_minutes"] += mins
+            breakdown[d_str]["tasks_count"] += count_val
+            if bool(is_hard):
+                breakdown[d_str]["hard_habit_minutes"] += mins
+                breakdown[d_str]["hard_habit_tasks_count"] += count_val
+            else:
+                breakdown[d_str]["standard_minutes"] += mins
+                breakdown[d_str]["standard_tasks_count"] += count_val
+
+        return breakdown
+
+    def get_capacity_summary(
+        self,
+        session: Session,
+        user_id: int,
+        start_date: date,
+        end_date: date,
+        additional_daily_minutes: int = 0,
+        statuses: Sequence[str] = ("pending",),
+        user_obj: Optional[User] = None,
+    ) -> Dict[str, Any]:
+        """
+        NGÀY 12 - 14: Truy vấn Capacity Planning tổng hợp theo ngày và cả khoảng thời gian (tuần)
+        đối chiếu với quỹ giờ rảnh (`free_hours_per_day`) và ngày nghỉ (`rest_days_json`) của User.
+        Được gọi trực tiếp bởi `app/services/capacity.py`.
+        """
+        db_user = user_obj or session.get(User, user_id)
+        free_hours = (
+            float(db_user.free_hours_per_day)
+            if db_user and db_user.free_hours_per_day is not None
+            else 3.0
+        )
+        raw_rest_days = db_user.rest_days_json if db_user and db_user.rest_days_json else "[6]"
+        try:
+            parsed_rest = json.loads(raw_rest_days)
+            rest_days = [int(d) for d in parsed_rest if isinstance(d, (int, float))]
+        except (ValueError, TypeError):
+            rest_days = [6]
+
+        daily_limit_minutes = int(round(free_hours * 60))
+        extra_min = max(0, int(additional_daily_minutes or 0))
+
+        raw_daily = self.get_daily_workload_breakdown(
+            session,
+            user_id=user_id,
+            start_date=start_date,
+            end_date=end_date,
+            statuses=statuses,
+        )
+
+        daily_breakdown: List[Dict[str, Any]] = []
+        overloaded_days: List[Dict[str, Any]] = []
+
+        total_planned_minutes = 0
+        total_hard_habit_minutes = 0
+        total_standard_minutes = 0
+        total_available_minutes = 0
+        total_exceeded_minutes = 0
+
+        for d_str in sorted(raw_daily.keys()):
+            info = raw_daily[d_str]
+            weekday = info["weekday"]
+            is_rest_day = weekday in rest_days
+
+            available_min = 0 if is_rest_day else daily_limit_minutes
+            add_min_today = 0 if is_rest_day else extra_min
+
+            task_min = info["planned_minutes"]
+            hard_min = info["hard_habit_minutes"]
+            std_min = info["standard_minutes"] + add_min_today
+            planned_min = task_min + add_min_today
+
+            exceeded_min = max(0, planned_min - available_min)
+            remaining_min = max(0, available_min - planned_min)
+            is_day_overloaded = planned_min > available_min
+
+            if available_min > 0:
+                load_pct = round((planned_min / available_min) * 100.0, 1)
+            else:
+                load_pct = 100.0 if planned_min > 0 else 0.0
+
+            day_entry = {
+                "date": d_str,
+                "weekday": weekday,
+                "is_rest_day": is_rest_day,
+                "planned_minutes": planned_min,
+                "task_minutes": task_min,
+                "hard_habit_minutes": hard_min,
+                "standard_minutes": std_min,
+                "additional_minutes": add_min_today,
+                "available_minutes": available_min,
+                "remaining_minutes": remaining_min,
+                "exceeded_by_minutes": exceeded_min,
+                "load_ratio_percent": load_pct,
+                "is_overloaded": is_day_overloaded,
+                "tasks_count": info["tasks_count"],
+                "hard_habit_tasks_count": info["hard_habit_tasks_count"],
+                "standard_tasks_count": info["standard_tasks_count"],
+            }
+            daily_breakdown.append(day_entry)
+
+            if is_day_overloaded:
+                overloaded_days.append(
+                    {
+                        "date": d_str,
+                        "is_rest_day": is_rest_day,
+                        "planned_minutes": planned_min,
+                        "hard_habit_minutes": hard_min,
+                        "standard_minutes": std_min,
+                        "available_minutes": available_min,
+                        "exceeded_by_minutes": exceeded_min,
+                    }
+                )
+
+            total_planned_minutes += planned_min
+            total_hard_habit_minutes += hard_min
+            total_standard_minutes += std_min
+            total_available_minutes += available_min
+            total_exceeded_minutes += exceeded_min
+
+        if total_available_minutes > 0:
+            weekly_load_percent = round(
+                (total_planned_minutes / total_available_minutes) * 100.0, 1
+            )
+        else:
+            weekly_load_percent = 100.0 if total_planned_minutes > 0 else 0.0
+
+        is_overloaded = len(overloaded_days) > 0
+        recommendations: List[str] = []
+        if is_overloaded:
+            recommendations = [
+                "Giảm phạm vi (Reduce Scope): Giảm khối lượng mục tiêu ngày khoảng 20-30%.",
+                "Đổi thứ tự ưu tiên (Reprioritize): Giữ nguyên Hard Habits, tạm hoãn các nhiệm vụ mềm thuộc nhóm 'Phát triển' (Develop).",
+                "Kéo giãn deadline (Extend Deadline): Dời hạn hoàn thành thêm 2-4 tuần để giảm áp lực mỗi ngày.",
+            ]
+
+        return {
+            "user_id": user_id,
+            "start_date": str(start_date),
+            "end_date": str(end_date),
+            "is_overloaded": is_overloaded,
+            "free_hours_per_day": free_hours,
+            "rest_days": rest_days,
+            "daily_limit_minutes": daily_limit_minutes,
+            "total_planned_minutes": total_planned_minutes,
+            "total_hard_habit_minutes": total_hard_habit_minutes,
+            "total_standard_minutes": total_standard_minutes,
+            "total_available_minutes": total_available_minutes,
+            "total_exceeded_minutes": total_exceeded_minutes,
+            "weekly_load_percent": weekly_load_percent,
+            "overloaded_days_count": len(overloaded_days),
+            "overloaded_days": overloaded_days,
+            "daily_breakdown": daily_breakdown,
+            "recommendations": recommendations,
+        }
+
 
 class CRUDProgress(CRUDBase[Progress]):
     def get_by_goal(self, session: Session, goal_id: int) -> List[Progress]:
@@ -486,7 +766,6 @@ class CRUDProgress(CRUDBase[Progress]):
             old_val = float(curr_goal.current_value or 0.0)
             ratio: Optional[float] = None
 
-            # Nếu là Goal lá trực tiếp gắn với Task (hoặc chưa có Goal con)
             child_goals = session.exec(
                 select(Goal).where(Goal.parent_id == curr_goal.id)
             ).all()
@@ -504,7 +783,6 @@ class CRUDProgress(CRUDBase[Progress]):
                     )
                     ratio = min(1.0, total_done / total_target)
             elif child_goals:
-                # Nếu có cả Task trực tiếp lẫn Goal con, ưu tiên tính trung bình từ Goal con
                 ratios = [
                     min(1.0, (c.current_value / c.target_value) if c.target_value > 0 else 0.0)
                     for c in child_goals
@@ -534,7 +812,6 @@ class CRUDProgress(CRUDBase[Progress]):
 
                 updated_map[f"goal_{curr_goal.id}_{curr_goal.level}"] = round(ratio * 100.0, 1)
 
-                # Ghi log vào bảng progress khi là nút lá vừa cập nhật hoặc khi có sự thay đổi giá trị
                 if idx == 0 or abs(delta) > 1e-6:
                     prog_log = Progress(
                         user_id=curr_goal.user_id,
@@ -681,6 +958,247 @@ class CRUDReview(CRUDBase[Review]):
             .order_by(Review.period_start.desc())
         )
         return list(session.exec(statement).all())
+
+    # -------------------------------------------------------------------------
+    # NGÀY 12 - 14: TRUY VẤN TỔNG HỢP SỐ LIỆU WEEKLY PERFORMANCE REVIEW
+    # -------------------------------------------------------------------------
+    def get_weekly_review_metrics(
+        self,
+        session: Session,
+        user_id: int,
+        period_start: date,
+        period_end: date,
+    ) -> Dict[str, Any]:
+        """
+        Tổng hợp toàn bộ số liệu Weekly Performance Review trong khoảng [period_start, period_end]:
+        1. Tỷ lệ hoàn thành task (`completion_rate`), tách riêng Hard Habit.
+        2. Số lượng & danh sách Milestone trễ hạn (`delayed_milestones_count`, `delayed_milestones`).
+        3. Tỷ lệ task hoàn thành có bằng chứng (`evidence_coverage_rate` / `evidence_rate`).
+        4. Thống kê nhóm nguyên nhân chưa hoàn thành (`reasons_breakdown`: unwilling / no_time / unable).
+        5. Mức độ tiến độ & bao phủ theo từng Trụ cột (`pillar_progress`, `pillar_details`).
+
+        Đầu ra tương thích trực tiếp với `WeeklyMetricsInput` trong `app/schemas.py` của Bách
+        và được gọi trực tiếp bởi `app/services/review.py`.
+        """
+        tasks_in_period = session.exec(
+            select(Task)
+            .where(Task.user_id == user_id)
+            .where(Task.due_date >= period_start)
+            .where(Task.due_date <= period_end)
+            .order_by(Task.due_date.asc(), Task.id.asc())
+        ).all()
+
+        total_tasks = len(tasks_in_period)
+        completed_tasks_list = [t for t in tasks_in_period if t.status == "completed"]
+        incomplete_tasks_list = [t for t in tasks_in_period if t.status != "completed"]
+
+        completed_count = len(completed_tasks_list)
+        incomplete_count = len(incomplete_tasks_list)
+        completion_rate = (
+            round((completed_count / total_tasks) * 100.0, 1) if total_tasks > 0 else 0.0
+        )
+
+        hard_habits_all = [t for t in tasks_in_period if t.is_hard_habit]
+        hard_habits_done = [t for t in hard_habits_all if t.status == "completed"]
+        hard_habit_completion_rate = (
+            round((len(hard_habits_done) / len(hard_habits_all)) * 100.0, 1)
+            if hard_habits_all
+            else 0.0
+        )
+
+        reasons_breakdown: Dict[str, int] = {
+            "unwilling": 0,
+            "no_time": 0,
+            "unable": 0,
+        }
+        unspecified_reason_count = 0
+        for t in incomplete_tasks_list:
+            r_type = (t.incomplete_reason_type or "").strip()
+            if r_type in reasons_breakdown:
+                reasons_breakdown[r_type] += 1
+            else:
+                unspecified_reason_count += 1
+
+        dominant_incomplete_reason: Optional[str] = None
+        max_reason_cnt = max(reasons_breakdown.values()) if reasons_breakdown else 0
+        if max_reason_cnt > 0:
+            dominant_incomplete_reason = max(
+                reasons_breakdown.items(), key=lambda item: item[1]
+            )[0]
+
+        task_ids = [t.id for t in tasks_in_period if t.id is not None]
+        completed_task_ids = {t.id for t in completed_tasks_list if t.id is not None}
+
+        evidences_in_period: List[Evidence] = []
+        if task_ids:
+            evidences_in_period = list(
+                session.exec(
+                    select(Evidence)
+                    .where(Evidence.user_id == user_id)
+                    .where(Evidence.task_id.in_(task_ids))
+                ).all()
+            )
+
+        task_ids_with_any_evidence = {ev.task_id for ev in evidences_in_period}
+        task_ids_with_accepted_evidence = {
+            ev.task_id for ev in evidences_in_period if ev.status == "accepted"
+        }
+
+        if completed_count > 0:
+            completed_with_ev = len(completed_task_ids & task_ids_with_any_evidence)
+            evidence_coverage_rate = round((completed_with_ev / completed_count) * 100.0, 1)
+        elif total_tasks > 0:
+            evidence_coverage_rate = round(
+                (len(task_ids_with_any_evidence) / total_tasks) * 100.0, 1
+            )
+        else:
+            evidence_coverage_rate = 0.0
+
+        delayed_milestones = milestone.get_delayed_by_user(
+            session, user_id=user_id, as_of_date=period_end
+        )
+        delayed_milestones_count = len(delayed_milestones)
+
+        user_pillars = pillar.get_for_user(session, user_id=user_id)
+        all_user_goals = session.exec(
+            select(Goal).where(Goal.user_id == user_id)
+        ).all()
+        goal_to_pillar = {g.id: g.pillar_id for g in all_user_goals if g.id is not None}
+
+        root_goals_by_pillar: Dict[int, List[Goal]] = {}
+        for g in all_user_goals:
+            if g.parent_id is None:
+                root_goals_by_pillar.setdefault(g.pillar_id, []).append(g)
+
+        tasks_by_pillar: Dict[int, List[Task]] = {}
+        for t in tasks_in_period:
+            p_id = goal_to_pillar.get(t.goal_id)
+            if p_id is not None:
+                tasks_by_pillar.setdefault(p_id, []).append(t)
+
+        pillar_progress: Dict[str, float] = {}
+        pillar_details: List[Dict[str, Any]] = []
+
+        for p in user_pillars:
+            if p.id is None:
+                continue
+            p_tasks = tasks_by_pillar.get(p.id, [])
+            p_done = sum(1 for t in p_tasks if t.status == "completed")
+            p_root_goals = root_goals_by_pillar.get(p.id, [])
+
+            if p_root_goals:
+                goal_pcts = [
+                    min(100.0, (g.current_value / g.target_value) * 100.0)
+                    if g.target_value > 0
+                    else 0.0
+                    for g in p_root_goals
+                ]
+                overall_goal_pct = round(sum(goal_pcts) / len(goal_pcts), 1)
+            else:
+                overall_goal_pct = 0.0
+
+            if p_tasks:
+                week_pillar_pct = round((p_done / len(p_tasks)) * 100.0, 1)
+            else:
+                week_pillar_pct = overall_goal_pct
+
+            pillar_progress[p.code] = week_pillar_pct
+            pillar_details.append(
+                {
+                    "pillar_id": p.id,
+                    "pillar_code": p.code,
+                    "pillar_name": p.name,
+                    "week_tasks_total": len(p_tasks),
+                    "week_tasks_completed": p_done,
+                    "week_completion_rate": week_pillar_pct,
+                    "overall_goal_progress_percent": overall_goal_pct,
+                }
+            )
+
+        return {
+            "user_id": user_id,
+            "week_start": period_start,
+            "week_end": period_end,
+            "period_start": str(period_start),
+            "period_end": str(period_end),
+            "total_tasks": total_tasks,
+            "completed_tasks": completed_count,
+            "incomplete_tasks": incomplete_count,
+            "completion_rate": completion_rate,
+            "hard_habits_total": len(hard_habits_all),
+            "hard_habits_completed": len(hard_habits_done),
+            "hard_habit_completion_rate": hard_habit_completion_rate,
+            "delayed_milestones_count": delayed_milestones_count,
+            "delayed_milestones": delayed_milestones,
+            "tasks_with_evidence_count": len(task_ids_with_any_evidence),
+            "accepted_evidence_tasks_count": len(task_ids_with_accepted_evidence),
+            "evidence_coverage_rate": evidence_coverage_rate,
+            "evidence_rate": evidence_coverage_rate,
+            "reasons_breakdown": reasons_breakdown,
+            "unspecified_reason_count": unspecified_reason_count,
+            "dominant_incomplete_reason": dominant_incomplete_reason,
+            "pillar_progress": pillar_progress,
+            "pillar_details": pillar_details,
+        }
+
+    def upsert_weekly_review(
+        self,
+        session: Session,
+        *,
+        user_id: int,
+        period_start: date,
+        period_end: date,
+        ai_feedback: Optional[str] = None,
+        review_type: str = "weekly",
+    ) -> Review:
+        """
+        Tính toán số liệu Weekly Review và lưu/cập nhật vào bảng `reviews` (idempotent theo kỳ).
+        """
+        metrics = self.get_weekly_review_metrics(
+            session,
+            user_id=user_id,
+            period_start=period_start,
+            period_end=period_end,
+        )
+        serializable_summary = {
+            k: (str(v) if isinstance(v, date) else v)
+            for k, v in metrics.items()
+        }
+        summary_json = json.dumps(serializable_summary, ensure_ascii=False)
+
+        existing = session.exec(
+            select(Review)
+            .where(Review.user_id == user_id)
+            .where(Review.review_type == review_type)
+            .where(Review.period_start == period_start)
+            .where(Review.period_end == period_end)
+        ).first()
+
+        if existing:
+            existing.completion_rate = metrics["completion_rate"]
+            existing.evidence_rate = metrics["evidence_rate"]
+            existing.summary_stats_json = summary_json
+            if ai_feedback is not None:
+                existing.ai_feedback = ai_feedback
+            session.add(existing)
+            session.commit()
+            session.refresh(existing)
+            return existing
+
+        new_review = Review(
+            user_id=user_id,
+            review_type=review_type,
+            period_start=period_start,
+            period_end=period_end,
+            completion_rate=metrics["completion_rate"],
+            evidence_rate=metrics["evidence_rate"],
+            summary_stats_json=summary_json,
+            ai_feedback=ai_feedback,
+        )
+        session.add(new_review)
+        session.commit()
+        session.refresh(new_review)
+        return new_review
 
 
 # Khởi tạo sẵn 11 đối tượng CRUD tương ứng với 11 bảng
