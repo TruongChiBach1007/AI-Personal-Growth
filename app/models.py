@@ -1,6 +1,6 @@
 from datetime import datetime, date, timezone
 from typing import Optional
-from sqlalchemy import Column, Text, UniqueConstraint
+from sqlalchemy import Column, Index, Text, UniqueConstraint
 from sqlmodel import SQLModel, Field
 
 
@@ -57,6 +57,11 @@ class LifeAudit(SQLModel, table=True):
 
 class Goal(SQLModel, table=True):
     __tablename__ = "goals"
+    __table_args__ = (
+        Index("ix_goals_user_parent", "user_id", "parent_id"),
+        Index("ix_goals_user_level", "user_id", "level"),
+        Index("ix_goals_user_pillar", "user_id", "pillar_id"),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     pillar_id: int = Field(index=True, foreign_key="pillars.id", ondelete="RESTRICT")
@@ -95,6 +100,11 @@ class Milestone(SQLModel, table=True):
 
 class Task(SQLModel, table=True):
     __tablename__ = "tasks"
+    __table_args__ = (
+        Index("ix_tasks_user_due_priority", "user_id", "due_date", "is_hard_habit", "priority_rank"),
+        Index("ix_tasks_user_due_status", "user_id", "due_date", "status"),
+        Index("ix_tasks_goal_due", "goal_id", "due_date"),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     goal_id: int = Field(index=True, foreign_key="goals.id", ondelete="CASCADE")  # Liên kết tới goal tuần/ngày/sprint
@@ -116,6 +126,9 @@ class Task(SQLModel, table=True):
 
 class Progress(SQLModel, table=True):
     __tablename__ = "progress"
+    __table_args__ = (
+        Index("ix_progress_goal_created", "goal_id", "created_at"),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     goal_id: int = Field(index=True, foreign_key="goals.id", ondelete="CASCADE")
