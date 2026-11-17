@@ -159,7 +159,9 @@ class PlanRevision(SQLModel, table=True):
 class Evidence(SQLModel, table=True):
     __tablename__ = "evidence"
     __table_args__ = (
+        UniqueConstraint("user_id", "file_hash", name="uq_evidence_user_hash"),
         UniqueConstraint("user_id", "task_id", "file_hash", name="uq_evidence_user_task_hash"),
+        Index("ix_evidence_user_status", "user_id", "status"),
     )
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
@@ -177,6 +179,10 @@ class Evidence(SQLModel, table=True):
 
 class Notification(SQLModel, table=True):
     __tablename__ = "notifications"
+    __table_args__ = (
+        Index("ix_notifications_status_scheduled", "status", "scheduled_at"),
+        Index("ix_notifications_user_type_created", "user_id", "notification_type", "created_at"),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     notification_type: str = Field(default="morning_digest", max_length=50)  # morning_digest | evening_summary | weekly_review

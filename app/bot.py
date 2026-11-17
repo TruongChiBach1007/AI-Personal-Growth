@@ -25,6 +25,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 from dotenv import load_dotenv
+
 load_dotenv()
 BASE_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:8000")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -78,7 +79,8 @@ def filter_reschedulable_tasks(tasks_data: list[dict]) -> tuple[list[dict], list
         t for t in tasks_data if t.get("is_hard_habit") is True or t.get("priority_rank", 2) == 1
     ]
     elastic_or_sprint_tasks = [
-        t for t in tasks_data
+        t
+        for t in tasks_data
         if not t.get("is_hard_habit")
         and t.get("priority_rank", 2) >= 2
         and t.get("status") != "completed"
@@ -87,11 +89,12 @@ def filter_reschedulable_tasks(tasks_data: list[dict]) -> tuple[list[dict], list
 
 
 # =====================================================================
-# 2. HELPER KẾT NỐI DB & BACKEND API 
+# 2. HELPER KẾT NỐI DB & BACKEND API
 # =====================================================================
 def get_db_engine():
     """Lấy engine từ app.core.db (tương thích cấu trúc dự án)"""
     from app.core.db import engine
+
     return engine
 
 
@@ -107,6 +110,7 @@ def get_auth_headers(user: User) -> dict:
     """Tạo JWT Bearer Token cho User để gọi sang REST API của Bách"""
     try:
         from app.core.security import create_access_token
+
         token = create_access_token(data={"sub": str(user.id), "email": user.email})
     except Exception:
         token = f"user_{user.id}"
@@ -186,7 +190,7 @@ async def send_telegram_message_with_retry(
             logger.warning(f"Lần thử {attempt}/{max_retries} gặp lỗi kết nối: {e}")
 
         if attempt < max_retries:
-            await asyncio.sleep(2 ** attempt)
+            await asyncio.sleep(2**attempt)
 
     logger.error(f"Gửi tin Telegram tới {chat_id} thất bại sau {max_retries} lần thử.")
     return False
@@ -269,12 +273,14 @@ async def today_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = []
     for t in pending_tasks[:5]:
         prefix = "🔥" if t.get("is_hard_habit") else "✅"
-        keyboard.append([
-            InlineKeyboardButton(
-                f"{prefix} Xong: {t['title'][:28]} (ID: {t['id']})",
-                callback_data=f"done_{t['id']}",
-            )
-        ])
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"{prefix} Xong: {t['title'][:28]} (ID: {t['id']})",
+                    callback_data=f"done_{t['id']}",
+                )
+            ]
+        )
 
     reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
     await update.message.reply_text(msg, parse_mode=ParseMode.MARKDOWN, reply_markup=reply_markup)
@@ -308,9 +314,9 @@ async def done_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     task_id = context.args[0]
     headers = get_auth_headers(user)
     try:
-        res = requests.put(
-            f"{BASE_URL}/tasks/{task_id}/complete",
-            json={"status": "completed"},
+        res = requests.post(
+            f"{BASE_URL}/tasks/{task_id}/progress",
+            json={"completed_value": 1.0, "status": "completed"},
             headers=headers,
             timeout=10,
         )
@@ -344,9 +350,9 @@ async def progress_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     task_id, actual_value = context.args[0], context.args[1]
     headers = get_auth_headers(user)
     try:
-        res = requests.put(
+        res = requests.post(
             f"{BASE_URL}/tasks/{task_id}/progress",
-            json={"actual_value": float(actual_value)},
+            json={"completed_value": float(actual_value), "status": "completed"},
             headers=headers,
             timeout=10,
         )
@@ -415,7 +421,7 @@ async def reschedule_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
         )
         return
 
-    lines = ["🔄 *ĐỀ XUẤT ĐIỀU CHỈNH LỊCH HÔM NAY (v2.1)*\n"]
+    lines = ["🔄 *ĐỀ XUẤT ĐIỀNH CHỈNH LỊCH HÔM NAY (v2.1)*\n"]
     if protected_hh:
         lines.append("🔥 *Được bảo vệ 100% (Giữ nguyên không dời):*")
         for t in protected_hh:
@@ -460,9 +466,9 @@ async def button_callback_handler(update: Update, context: ContextTypes.DEFAULT_
     if data.startswith("done_"):
         task_id = data.split("_")[1]
         try:
-            res = requests.put(
-                f"{BASE_URL}/tasks/{task_id}/complete",
-                json={"status": "completed"},
+            res = requests.post(
+                f"{BASE_URL}/tasks/{task_id}/progress",
+                json={"completed_value": 1.0, "status": "completed"},
                 headers=headers,
                 timeout=10,
             )
@@ -515,8 +521,34 @@ async def photo_evidence_handler(update: Update, context: ContextTypes.DEFAULT_T
         return
 
     photo = update.message.photo[-1]
-    caption = update.message.caption or ""
-    status_msg = await update.message.reply_text("🔍 *AI Vision* đang đọc ảnh bằng chứng của bạn...", parse_mode=ParseMode.MARKDOWN)
+    caption = (update.message.caption or "").strip()
+
+    # Tìm task_id từ caption (nếu người dùng gõ số ID) hoặc lấy task chưa hoàn thành đầu tiên hôm nay
+    task_id: Optional[int] = None
+    for token in caption.split():
+        cleaned = token.lstrip("#")
+        if cleaned.isdigit():
+            task_id = int(cleaned)
+            break
+
+    if task_id is None:
+        today_tasks = fetch_today_tasks_api(user)
+        pending_tasks = [t for t in today_tasks if t.get("status") != "completed"]
+        if pending_tasks:
+            task_id = int(pending_tasks[0]["id"])
+        elif today_tasks:
+            task_id = int(today_tasks[0]["id"])
+
+    if task_id is None:
+        await update.message.reply_text(
+            "⚠️ Bạn chưa có nhiệm vụ nào hôm nay để nộp bằng chứng (hoặc hãy ghi kèm ID nhiệm vụ vào chú thích ảnh)."
+        )
+        return
+
+    status_msg = await update.message.reply_text(
+        f"🔍 *AI Vision* đang đọc ảnh bằng chứng cho nhiệm vụ ID `{task_id}`...",
+        parse_mode=ParseMode.MARKDOWN,
+    )
 
     try:
         file = await context.bot.get_file(photo.file_id)
@@ -524,7 +556,11 @@ async def photo_evidence_handler(update: Update, context: ContextTypes.DEFAULT_T
 
         headers = get_auth_headers(user)
         files = {"file": ("telegram_evidence.jpg", bytes(file_bytes), "image/jpeg")}
-        data = {"note": caption}
+        data = {
+            "task_id": str(task_id),
+            "evidence_type": "image",
+            "text_or_url": caption,
+        }
 
         res = requests.post(
             f"{BASE_URL}/evidence/upload",
@@ -536,19 +572,24 @@ async def photo_evidence_handler(update: Update, context: ContextTypes.DEFAULT_T
 
         if res.status_code in (200, 201):
             result = res.json().get("data", res.json())
-            extracted = result.get("ai_extracted", "Đã trích xuất nội dung ảnh")
+            extracted = (
+                result.get("extracted_data")
+                or result.get("ai_extracted")
+                or "Đã trích xuất nội dung ảnh"
+            )
             confidence = float(result.get("ai_confidence", 0.85))
             ev_status = result.get("status", "accepted")
 
-            if confidence >= 0.8:
+            if ev_status == "accepted" or confidence >= 0.8:
                 badge = "✅ *Chấp nhận tự động*"
-            elif confidence >= 0.5:
+            elif ev_status == "needs_confirmation" or confidence >= 0.5:
                 badge = "🟡 *Chờ xác nhận thêm*"
             else:
                 badge = "🔴 *Cần bổ sung bằng chứng rõ hơn*"
 
             reply = (
                 f"📸 *KẾT QUẢ KIỂM TRA BẰNG CHỨNG (AI VISION)*\n\n"
+                f"• *Nhiệm vụ ID:* `{task_id}`\n"
                 f"• *Trạng thái:* {badge} (`{ev_status}`)\n"
                 f"• *Độ tin cậy AI:* `{confidence * 100:.0f}%`\n"
                 f"• *Dữ liệu đọc được:* `{extracted}`"
@@ -594,7 +635,9 @@ async def ai_chat_message_handler(update: Update, context: ContextTypes.DEFAULT_
             body = res.json().get("data", res.json())
             summary = body.get("summary") or body.get("message")
             if summary:
-                await update.message.reply_text(f"🤖 *AI Trợ lý:*\n{summary}", parse_mode=ParseMode.MARKDOWN)
+                await update.message.reply_text(
+                    f"🤖 *AI Trợ lý:*\n{summary}", parse_mode=ParseMode.MARKDOWN
+                )
                 return
     except Exception:
         pass
@@ -618,7 +661,10 @@ async def ai_chat_message_handler(update: Update, context: ContextTypes.DEFAULT_
 async def async_post_init(application: Application):
     """Hàm chạy ngầm tự động kích hoạt APScheduler khi Bot khởi động"""
     from app.services.scheduler import start_scheduler
+
     start_scheduler()
+
+
 def create_bot_application() -> Application:
     """Khởi tạo Application cho python-telegram-bot"""
     if not TELEGRAM_BOT_TOKEN:

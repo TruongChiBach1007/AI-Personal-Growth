@@ -10,12 +10,13 @@ from app.services.progress import recalculate_goal_tree_progress, build_task_lin
 
 router = APIRouter(prefix="/tasks", tags=["4. Tasks, Hard Habit Pinning & Progress"])
 
+
 @router.get("/today", response_model=APIResponse)
 def get_today_tasks(
     target_date: date = date.today(),
     catalog_id: Optional[int] = None,
     session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     """
     Lấy danh sách nhiệm vụ trong ngày:
@@ -28,7 +29,7 @@ def get_today_tasks(
 
     tasks_sorted = sorted(
         tasks,
-        key=lambda x: (0 if x.is_hard_habit else 1, x.priority_rank, x.id or 0)
+        key=lambda x: (0 if x.is_hard_habit else 1, x.priority_rank, x.id or 0),
     )
 
     result = []
@@ -38,21 +39,24 @@ def get_today_tasks(
         cat_id = pillar_node["id"] if pillar_node else 1
         if catalog_id is not None and cat_id != catalog_id:
             continue
-        result.append({
-            **t.model_dump(),
-            "catalog_id": cat_id,
-            "catalog_name": pillar_node["title"] if pillar_node else "Danh mục chung",
-            "pinned_top": t.is_hard_habit,
-            "lineage": lineage
-        })
+        result.append(
+            {
+                **t.model_dump(),
+                "catalog_id": cat_id,
+                "catalog_name": pillar_node["title"] if pillar_node else "Danh mục chung",
+                "pinned_top": t.is_hard_habit,
+                "lineage": lineage,
+            }
+        )
     return APIResponse(data=result)
+
 
 @router.put("/{task_id}/toggle-hard-habit", response_model=APIResponse)
 def toggle_task_hard_habit(
     task_id: int,
     is_hard_habit: bool = True,
     session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     """
     Người dùng tùy chọn bật/tắt chế độ Hard Habit (việc bắt buộc phải làm trong ngày) cho bất kỳ task nào.
@@ -60,7 +64,9 @@ def toggle_task_hard_habit(
     """
     task = session.get(Task, task_id)
     if not task or task.user_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhiệm vụ")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhiệm vụ"
+        )
 
     task.is_hard_habit = is_hard_habit
     task.priority_rank = 1 if is_hard_habit else 3
@@ -72,23 +78,28 @@ def toggle_task_hard_habit(
     session.add(task)
     session.commit()
     session.refresh(task)
-    return APIResponse(data={
-        "task_id": task.id,
-        "title": task.title,
-        "is_hard_habit": task.is_hard_habit,
-        "priority_rank": task.priority_rank
-    })
+    return APIResponse(
+        data={
+            "task_id": task.id,
+            "title": task.title,
+            "is_hard_habit": task.is_hard_habit,
+            "priority_rank": task.priority_rank,
+        }
+    )
+
 
 @router.post("/{task_id}/progress", response_model=APIResponse)
 def update_task_progress(
     task_id: int,
     payload: TaskProgressUpdateRequest,
     session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     task = session.get(Task, task_id)
     if not task or task.user_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhiệm vụ")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhiệm vụ"
+        )
 
     task.completed_value = payload.completed_value
     task.status = payload.status
@@ -99,7 +110,13 @@ def update_task_progress(
     session.add(task)
     session.commit()
 
-    updated_goals = recalculate_goal_tree_progress(session, task.goal_id)
+    updated_goals = recalculate_goal_tree_progress(
+        session,
+        task.goal_id,
+        task_id=task.id,
+        source="web",
+        note=f"Cập nhật tiến độ task #{task.id} ({task.status}): {task.completed_value}/{task.target_value} {task.unit}",
+    )
 
     next_available_task = None
     if task.status == "completed":
@@ -108,16 +125,22 @@ def update_task_progress(
                 Task.user_id == current_user.id,
                 Task.goal_id == task.goal_id,
                 Task.status == "pending",
-                Task.id != task.id
+                Task.id != task.id,
             )
         ).first()
         if nxt:
-            next_available_task = {"id": nxt.id, "title": nxt.title, "due_date": str(nxt.due_date)}
+            next_available_task = {
+                "id": nxt.id,
+                "title": nxt.title,
+                "due_date": str(nxt.due_date),
+            }
 
-    return APIResponse(data={
-        "task_id": task.id,
-        "status": task.status,
-        "completed_value": task.completed_value,
-        "updated_parent_goals_progress": updated_goals,
-        "next_unlocked_task": next_available_task
-    })
+    return APIResponse(
+        data={
+            "task_id": task.id,
+            "status": task.status,
+            "completed_value": task.completed_value,
+            "updated_parent_goals_progress": updated_goals,
+            "next_unlocked_task": next_available_task,
+        }
+    )

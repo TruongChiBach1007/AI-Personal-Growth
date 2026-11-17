@@ -1,6 +1,6 @@
 import json
-from datetime import date, timedelta
-from typing import Any, Dict, List, Optional, Sequence
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import func, text
 from sqlmodel import Session, select
 
@@ -21,6 +21,8 @@ from app.models import (
 )
 
 VALID_INCOMPLETE_REASONS = ("unwilling", "no_time", "unable")
+VALID_EVIDENCE_STATUSES = ("pending", "accepted", "needs_confirmation", "needs_supplement")
+VALID_NOTIFICATION_STATUSES = ("pending", "sent", "failed")
 
 
 class CRUDUser(CRUDBase[User]):
@@ -921,30 +923,265 @@ class CRUDPlanRevision(CRUDBase[PlanRevision]):
 
 
 class CRUDEvidence(CRUDBase[Evidence]):
-    def get_by_hash(
-        self, session: Session, user_id: int, task_id: int, file_hash: str
+    # -------------------------------------------------------------------------
+    # NGÀY 15 - 17: CHỐNG TRÙNG ẢNH TOÀN USER & KHIẾU NẠI BẰNG CHỨNG
+    # -------------------------------------------------------------------------
+    def get_by_user_and_hash(
+        self, session: Session, user_id: int, file_hash: str
     ) -> Optional[Evidence]:
+        """
+        Kiểm tra trùng ảnh bằng chứng (SHA-256) trên phạm vi toàn bộ tài khoản User.
+        Ngăn chặn việc dùng 1 bức ảnh nộp cho nhiều Task khác nhau.
+        """
+        if not file_hash:
+            return None
         statement = (
             select(Evidence)
             .where(Evidence.user_id == user_id)
-            .where(Evidence.task_id == task_id)
             .where(Evidence.file_hash == file_hash)
+            .order_by(Evidence.id.asc())
         )
         return session.exec(statement).first()
 
+    def get_by_hash(
+        self,
+        session: Session,
+        user_id: int,
+        task_id: Optional[int] = None,
+        file_hash: Optional[str] = None,
+    ) -> Optional[Evidence]:
+        """
+        Giữ tương thích ngược với test Ngày 4-6 và hỗ trợ kiểm tra cả mức task lẫn mức user.
+        """
+        if not file_hash:
+            return None
+        statement = (
+            select(Evidence)
+            .where(Evidence.user_id == user_id)
+            .where(Evidence.file_hash == file_hash)
+        )
+        if task_id is not None:
+            statement = statement.where(Evidence.task_id == task_id)
+        return session.exec(statement).first()
+
     def get_by_task(self, session: Session, task_id: int) -> List[Evidence]:
-        statement = select(Evidence).where(Evidence.task_id == task_id)
+        statement = (
+            select(Evidence)
+            .where(Evidence.task_id == task_id)
+            .order_by(Evidence.created_at.desc(), Evidence.id.desc())
+        )
         return list(session.exec(statement).all())
+
+    def get_by_user(
+        self,
+        session: Session,
+        user_id: int,
+        *,
+        status: Optional[str] = None,
+        appeal_only: bool = False,
+    ) -> List[Evidence]:
+        """
+        Lấy danh sách bằng chứng của User, hỗ trợ lọc theo trạng thái
+        (accepted | needs_confirmation | needs_supplement) hoặc chỉ lấy các bản ghi khiếu nại.
+        """
+        statement = select(Evidence).where(Evidence.user_id == user_id)
+        if status is not None:
+            statement = statement.where(Evidence.status == status)
+        if appeal_only:
+            statement = statement.where(Evidence.appeal_flag == True)  # noqa: E712
+        statement = statement.order_by(Evidence.created_at.desc(), Evidence.id.desc())
+        return list(session.exec(statement).all())
+
+    def create_evidence_record(
+        self,
+        session: Session,
+        *,
+        user_id: int,
+        task_id: int,
+        evidence_type: str = "image",
+        file_path_or_url: str,
+        file_hash: Optional[str] = None,
+        ai_extracted: Any = None,
+        ai_confidence: float = 0.0,
+        status: str = "pending",
+    ) -> Evidence:
+        """
+        Tạo bản ghi bằng chứng mới kèm kiểm tra trạng thái và tự động tuần tự hóa JSON.
+        Nếu file_hash trùng trên cùng user_id, MySQL sẽ chặn qua uq_evidence_user_hash.
+        """
+        if status not in VALID_EVIDENCE_STATUSES:
+            raise ValueError(
+                f"Trạng thái evidence không hợp lệ: '{status}'. "
+                f"Chỉ chấp nhận: {VALID_EVIDENCE_STATUSES}"
+            )
+        if isinstance(ai_extracted, str):
+            extracted_json = ai_extracted
+        elif ai_extracted is None:
+            extracted_json = "{}"
+        else:
+            extracted_json = json.dumps(ai_extracted, ensure_ascii=False)
+
+        ev = Evidence(
+            user_id=user_id,
+            task_id=task_id,
+            evidence_type=evidence_type,
+            file_path_or_url=file_path_or_url,
+            file_hash=file_hash,
+            ai_extracted_json=extracted_json,
+            ai_confidence=float(ai_confidence or 0.0),
+            status=status,
+        )
+        return self.create(session, obj_in=ev)
+
+    def submit_appeal(
+        self,
+        session: Session,
+        *,
+        evidence_id: int,
+        user_id: int,
+        appeal_note: str,
+        new_status: str = "accepted",
+    ) -> Optional[Evidence]:
+        """
+        Xử lý khiếu nại / bổ sung bằng chứng của người dùng.
+        """
+        if new_status not in VALID_EVIDENCE_STATUSES:
+            raise ValueError(f"Trạng thái không hợp lệ: {new_status}")
+        ev = session.get(Evidence, evidence_id)
+        if not ev or ev.user_id != user_id:
+            return None
+
+        ev.appeal_flag = True
+        ev.appeal_note = appeal_note
+        ev.status = new_status
+        session.add(ev)
+        session.commit()
+        session.refresh(ev)
+        return ev
 
 
 class CRUDNotification(CRUDBase[Notification]):
+    # -------------------------------------------------------------------------
+    # NGÀY 15 - 17: HÀNG ĐỢI THÔNG BÁO, CHỐNG GỬI TRÙNG & THỬ LẠI (RETRY)
+    # -------------------------------------------------------------------------
     def get_by_dedup_key(self, session: Session, dedup_key: str) -> Optional[Notification]:
         statement = select(Notification).where(Notification.dedup_key == dedup_key)
         return session.exec(statement).first()
 
     def get_pending(self, session: Session) -> List[Notification]:
-        statement = select(Notification).where(Notification.status == "pending")
+        statement = (
+            select(Notification)
+            .where(Notification.status == "pending")
+            .order_by(Notification.scheduled_at.asc(), Notification.id.asc())
+        )
         return list(session.exec(statement).all())
+
+    def enqueue_if_not_exists(
+        self,
+        session: Session,
+        *,
+        user_id: int,
+        notification_type: str,
+        dedup_key: str,
+        message_text: str,
+        scheduled_at: Optional[datetime] = None,
+    ) -> Tuple[Notification, bool]:
+        """
+        Đưa thông báo vào hàng đợi DB một cách idempotent theo `dedup_key`.
+        - Trả về `(notification, True)` nếu vừa tạo mới.
+        - Trả về `(existing_notification, False)` nếu `dedup_key` đã tồn tại (chống gửi trùng).
+        """
+        existing = self.get_by_dedup_key(session, dedup_key)
+        if existing is not None:
+            return existing, False
+
+        sched_time = (scheduled_at or utc_now()).replace(microsecond=0)
+        notif = Notification(
+            user_id=user_id,
+            notification_type=notification_type,
+            dedup_key=dedup_key,
+            message_text=message_text,
+            status="pending",
+            retry_count=0,
+            scheduled_at=sched_time,
+        )
+        session.add(notif)
+        try:
+            session.commit()
+            session.refresh(notif)
+            return notif, True
+        except Exception:
+            session.rollback()
+            existing_after = self.get_by_dedup_key(session, dedup_key)
+            if existing_after is not None:
+                return existing_after, False
+            raise
+
+    def get_retryable_pending(
+        self,
+        session: Session,
+        *,
+        max_retries: int = 3,
+        as_of: Optional[datetime] = None,
+    ) -> List[Notification]:
+        """
+        Lấy danh sách các thông báo đang ở trạng thái `pending` và có `retry_count < max_retries`
+        để Scheduler gửi hoặc thử gửi lại.
+        """
+        cutoff = as_of or utc_now()
+        statement = (
+            select(Notification)
+            .where(Notification.status == "pending")
+            .where(Notification.retry_count < max_retries)
+            .where(Notification.scheduled_at <= cutoff)
+            .order_by(Notification.scheduled_at.asc(), Notification.id.asc())
+        )
+        return list(session.exec(statement).all())
+
+    def mark_sent(
+        self, session: Session, notification_id: int
+    ) -> Optional[Notification]:
+        """
+        Đánh dấu thông báo đã gửi thành công (`status = 'sent'`, lưu `sent_at`, xóa `last_error`).
+        """
+        notif = session.get(Notification, notification_id)
+        if not notif:
+            return None
+        notif.status = "sent"
+        notif.sent_at = utc_now()
+        notif.last_error = None
+        session.add(notif)
+        session.commit()
+        session.refresh(notif)
+        return notif
+
+    def record_failed_attempt(
+        self,
+        session: Session,
+        notification_id: int,
+        error_message: str,
+        *,
+        max_retries: int = 3,
+    ) -> Optional[Notification]:
+        """
+        Ghi nhận 1 lần gửi lỗi:
+        - Tăng `retry_count += 1` và lưu `last_error`.
+        - Nếu `retry_count >= max_retries` thì chốt `status = 'failed'`.
+        - Nếu chưa vượt `max_retries` thì giữ `status = 'pending'` để thử lại ở nhịp tiếp theo.
+        """
+        notif = session.get(Notification, notification_id)
+        if not notif:
+            return None
+        notif.retry_count = int(notif.retry_count or 0) + 1
+        notif.last_error = error_message
+        if notif.retry_count >= max_retries:
+            notif.status = "failed"
+        else:
+            notif.status = "pending"
+        session.add(notif)
+        session.commit()
+        session.refresh(notif)
+        return notif
 
 
 class CRUDReview(CRUDBase[Review]):
