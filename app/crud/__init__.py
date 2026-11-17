@@ -1,7 +1,7 @@
 import json
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from sqlalchemy import func, text
+from sqlalchemy import delete, func, text, update
 from sqlmodel import Session, select
 
 from app.crud.base import CRUDBase
@@ -58,6 +58,196 @@ class CRUDUser(CRUDBase[User]):
         if rest_days is not None:
             update_data["rest_days_json"] = json.dumps(rest_days)
         return self.update(session, db_obj=db_obj, obj_in=update_data)
+
+    # -------------------------------------------------------------------------
+    # NGÀY 18 - 19: XUẤT (EXPORT) & XÓA (DELETE) TOÀN BỘ DỮ LIỆU CÁ NHÂN USER
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _serialize_row(obj: Any, exclude_fields: Sequence[str] = ()) -> Dict[str, Any]:
+        raw = obj.model_dump()
+        serialized: Dict[str, Any] = {}
+        for k, v in raw.items():
+            if k in exclude_fields:
+                continue
+            if isinstance(v, (datetime, date)):
+                serialized[k] = v.isoformat()
+            else:
+                serialized[k] = v
+        return serialized
+
+    def export_user_data(
+        self, session: Session, user_id: int
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Xuất toàn bộ dữ liệu cá nhân của 1 User trên cả 11 bảng ra định dạng Dict/JSON chuẩn
+        (tự động loại bỏ trường nhạy cảm `hashed_password`).
+        """
+        db_user = session.get(User, user_id)
+        if not db_user:
+            return None
+
+        custom_pillars = session.exec(
+            select(Pillar).where(Pillar.user_id == user_id).order_by(Pillar.id.asc())
+        ).all()
+        audits = session.exec(
+            select(LifeAudit).where(LifeAudit.user_id == user_id).order_by(LifeAudit.id.asc())
+        ).all()
+        user_goals = session.exec(
+            select(Goal).where(Goal.user_id == user_id).order_by(Goal.id.asc())
+        ).all()
+        goal_ids = [g.id for g in user_goals if g.id is not None]
+
+        user_milestones: List[Milestone] = []
+        if goal_ids:
+            user_milestones = list(
+                session.exec(
+                    select(Milestone)
+                    .where(Milestone.goal_id.in_(goal_ids))
+                    .order_by(
+                        Milestone.goal_id.asc(),
+                        Milestone.order_index.asc(),
+                        Milestone.id.asc(),
+                    )
+                ).all()
+            )
+
+        user_tasks = session.exec(
+            select(Task)
+            .where(Task.user_id == user_id)
+            .order_by(Task.due_date.asc(), Task.id.asc())
+        ).all()
+        user_progress = session.exec(
+            select(Progress)
+            .where(Progress.user_id == user_id)
+            .order_by(Progress.id.asc())
+        ).all()
+        user_revisions = session.exec(
+            select(PlanRevision)
+            .where(PlanRevision.user_id == user_id)
+            .order_by(PlanRevision.id.asc())
+        ).all()
+        user_evidence = session.exec(
+            select(Evidence)
+            .where(Evidence.user_id == user_id)
+            .order_by(Evidence.id.asc())
+        ).all()
+        user_notifications = session.exec(
+            select(Notification)
+            .where(Notification.user_id == user_id)
+            .order_by(Notification.id.asc())
+        ).all()
+        user_reviews = session.exec(
+            select(Review)
+            .where(Review.user_id == user_id)
+            .order_by(Review.id.asc())
+        ).all()
+
+        return {
+            "export_metadata": {
+                "exported_at": utc_now().replace(microsecond=0).isoformat(),
+                "schema_version": "e5a7c1d9f3b6",
+                "user_id": user_id,
+            },
+            "user": self._serialize_row(db_user, exclude_fields=("hashed_password",)),
+            "custom_pillars": [self._serialize_row(p) for p in custom_pillars],
+            "life_audits": [self._serialize_row(a) for a in audits],
+            "goals": [self._serialize_row(g) for g in user_goals],
+            "milestones": [self._serialize_row(m) for m in user_milestones],
+            "tasks": [self._serialize_row(t) for t in user_tasks],
+            "progress": [self._serialize_row(pr) for pr in user_progress],
+            "plan_revisions": [self._serialize_row(rev) for rev in user_revisions],
+            "evidence": [self._serialize_row(ev) for ev in user_evidence],
+            "notifications": [self._serialize_row(n) for n in user_notifications],
+            "reviews": [self._serialize_row(r) for r in user_reviews],
+        }
+
+    def delete_user_data(
+        self, session: Session, user_id: int
+    ) -> Optional[Dict[str, int]]:
+        """
+        Xóa sạch toàn bộ dữ liệu của 1 User theo đúng thứ tự tô-pô khóa ngoại:
+        1. Xóa các bảng lá (`evidence`, `progress`, `notifications`, `reviews`, `plan_revisions`, `life_audits`).
+        2. Xóa `tasks` và gỡ tự tham chiếu `depends_on_id` trước khi xóa `milestones`.
+        3. Gỡ khóa ngoại tự tham chiếu `goals.parent_id` rồi xóa `goals` TRƯỚC khi xóa `pillars` tùy chỉnh
+           (tránh lỗi `ON DELETE RESTRICT` trên `goals.pillar_id`).
+        4. Xóa `pillars` tùy chỉnh của user (bảo toàn 4 trụ cột hệ thống `user_id IS NULL`) và xóa `users`.
+        """
+        db_user = session.get(User, user_id)
+        if not db_user:
+            return None
+
+        goal_ids = [
+            int(gid)
+            for gid in session.exec(select(Goal.id).where(Goal.user_id == user_id)).all()
+            if gid is not None
+        ]
+
+        deleted_counts: Dict[str, int] = {}
+
+        deleted_counts["evidence"] = int(
+            session.execute(delete(Evidence).where(Evidence.user_id == user_id)).rowcount or 0
+        )
+        deleted_counts["progress"] = int(
+            session.execute(delete(Progress).where(Progress.user_id == user_id)).rowcount or 0
+        )
+        deleted_counts["notifications"] = int(
+            session.execute(
+                delete(Notification).where(Notification.user_id == user_id)
+            ).rowcount
+            or 0
+        )
+        deleted_counts["reviews"] = int(
+            session.execute(delete(Review).where(Review.user_id == user_id)).rowcount or 0
+        )
+        deleted_counts["plan_revisions"] = int(
+            session.execute(
+                delete(PlanRevision).where(PlanRevision.user_id == user_id)
+            ).rowcount
+            or 0
+        )
+        deleted_counts["life_audits"] = int(
+            session.execute(
+                delete(LifeAudit).where(LifeAudit.user_id == user_id)
+            ).rowcount
+            or 0
+        )
+        deleted_counts["tasks"] = int(
+            session.execute(delete(Task).where(Task.user_id == user_id)).rowcount or 0
+        )
+
+        if goal_ids:
+            session.execute(
+                update(Milestone)
+                .where(Milestone.goal_id.in_(goal_ids))
+                .values(depends_on_id=None)
+            )
+            deleted_counts["milestones"] = int(
+                session.execute(
+                    delete(Milestone).where(Milestone.goal_id.in_(goal_ids))
+                ).rowcount
+                or 0
+            )
+            session.execute(
+                update(Goal)
+                .where(Goal.user_id == user_id)
+                .values(parent_id=None)
+            )
+            deleted_counts["goals"] = int(
+                session.execute(delete(Goal).where(Goal.user_id == user_id)).rowcount or 0
+            )
+        else:
+            deleted_counts["milestones"] = 0
+            deleted_counts["goals"] = 0
+
+        deleted_counts["custom_pillars"] = int(
+            session.execute(delete(Pillar).where(Pillar.user_id == user_id)).rowcount or 0
+        )
+        deleted_counts["users"] = int(
+            session.execute(delete(User).where(User.id == user_id)).rowcount or 0
+        )
+
+        session.commit()
+        return deleted_counts
 
 
 class CRUDPillar(CRUDBase[Pillar]):

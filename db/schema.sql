@@ -1,6 +1,7 @@
 -- ============================================================================
--- AI PERSONAL OPERATING SYSTEM - DATABASE SCHEMA (MySQL 8.0+)
--- Tài liệu tham khảo, tương đương app/models.py. Nguồn chuẩn để dựng DB: Alembic (alembic upgrade head).
+-- AI PERSONAL OPERATING SYSTEM - DATABASE SCHEMA (MySQL 8.0+ / TiDB Cloud)
+-- Phiên bản Schema: v5 (Alembic Head: e5a7c1d9f3b6)
+-- Đồng bộ 100% với app/models.py và chuỗi Migrations v1 -> v5
 -- Phụ trách: Duy (Database Master)
 -- ============================================================================
 
@@ -27,6 +28,7 @@ CREATE TABLE users (
     evening_reminder_time VARCHAR(10) NOT NULL DEFAULT '21:30',
     telegram_chat_id VARCHAR(64) NULL UNIQUE,
     telegram_link_code VARCHAR(32) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     google_sub VARCHAR(255) NULL UNIQUE,
     occupation VARCHAR(255) NULL,
     main_goal TEXT NULL,
@@ -34,10 +36,10 @@ CREATE TABLE users (
     health_status VARCHAR(64) NULL,
     health_note TEXT NULL,
     onboarding_completed TINYINT(1) NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_users_email (email),
-    INDEX idx_users_telegram_chat_id (telegram_chat_id),
-    INDEX idx_users_telegram_link_code (telegram_link_code)
+    INDEX ix_users_email (email),
+    INDEX ix_users_telegram_chat_id (telegram_chat_id),
+    INDEX ix_users_telegram_link_code (telegram_link_code),
+    INDEX ix_users_google_sub (google_sub)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2. BẢNG PILLARS
@@ -50,7 +52,7 @@ CREATE TABLE pillars (
     description TEXT NULL,
     CONSTRAINT fk_pillars_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT uq_pillars_user_code UNIQUE (user_id, code),
-    INDEX idx_pillars_user_id (user_id)
+    INDEX ix_pillars_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 3. BẢNG LIFE_AUDITS
@@ -66,8 +68,8 @@ CREATE TABLE life_audits (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_life_audits_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_life_audits_pillar FOREIGN KEY (pillar_id) REFERENCES pillars(id) ON DELETE CASCADE,
-    INDEX idx_life_audits_user_id (user_id),
-    INDEX idx_life_audits_pillar_id (pillar_id)
+    INDEX ix_life_audits_user_id (user_id),
+    INDEX ix_life_audits_pillar_id (pillar_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 4. BẢNG GOALS
@@ -98,13 +100,16 @@ CREATE TABLE goals (
     CONSTRAINT fk_goals_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_goals_pillar FOREIGN KEY (pillar_id) REFERENCES pillars(id) ON DELETE RESTRICT,
     CONSTRAINT fk_goals_parent FOREIGN KEY (parent_id) REFERENCES goals(id) ON DELETE CASCADE,
-    INDEX idx_goals_user_id (user_id),
-    INDEX idx_goals_pillar_id (pillar_id),
-    INDEX idx_goals_parent_id (parent_id),
-    INDEX idx_goals_level (level),
-    INDEX idx_goals_is_hard_habit (is_hard_habit),
-    INDEX idx_goals_deadline (deadline),
-    INDEX idx_goals_status (status)
+    INDEX ix_goals_user_id (user_id),
+    INDEX ix_goals_pillar_id (pillar_id),
+    INDEX ix_goals_parent_id (parent_id),
+    INDEX ix_goals_level (level),
+    INDEX ix_goals_is_hard_habit (is_hard_habit),
+    INDEX ix_goals_deadline (deadline),
+    INDEX ix_goals_status (status),
+    INDEX ix_goals_user_parent (user_id, parent_id),
+    INDEX ix_goals_user_level (user_id, level),
+    INDEX ix_goals_user_pillar (user_id, pillar_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 5. BẢNG MILESTONES
@@ -120,8 +125,9 @@ CREATE TABLE milestones (
     is_completed BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT fk_milestones_goal FOREIGN KEY (goal_id) REFERENCES goals(id) ON DELETE CASCADE,
     CONSTRAINT fk_milestones_depends FOREIGN KEY (depends_on_id) REFERENCES milestones(id) ON DELETE SET NULL,
-    INDEX idx_milestones_goal_id (goal_id),
-    INDEX idx_milestones_deadline (deadline)
+    INDEX ix_milestones_goal_id (goal_id),
+    INDEX ix_milestones_deadline (deadline),
+    INDEX ix_milestones_goal_completed_deadline (goal_id, is_completed, deadline)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 6. BẢNG TASKS
@@ -147,13 +153,17 @@ CREATE TABLE tasks (
     CONSTRAINT fk_tasks_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_tasks_goal FOREIGN KEY (goal_id) REFERENCES goals(id) ON DELETE CASCADE,
     CONSTRAINT fk_tasks_milestone FOREIGN KEY (milestone_id) REFERENCES milestones(id) ON DELETE SET NULL,
-    INDEX idx_tasks_user_id (user_id),
-    INDEX idx_tasks_goal_id (goal_id),
-    INDEX idx_tasks_milestone_id (milestone_id),
-    INDEX idx_tasks_due_date (due_date),
-    INDEX idx_tasks_is_hard_habit (is_hard_habit),
-    INDEX idx_tasks_priority_rank (priority_rank),
-    INDEX idx_tasks_status (status)
+    INDEX ix_tasks_user_id (user_id),
+    INDEX ix_tasks_goal_id (goal_id),
+    INDEX ix_tasks_milestone_id (milestone_id),
+    INDEX ix_tasks_due_date (due_date),
+    INDEX ix_tasks_is_hard_habit (is_hard_habit),
+    INDEX ix_tasks_priority_rank (priority_rank),
+    INDEX ix_tasks_status (status),
+    INDEX ix_tasks_user_due_priority (user_id, due_date, is_hard_habit, priority_rank),
+    INDEX ix_tasks_user_due_status (user_id, due_date, status),
+    INDEX ix_tasks_user_due_reason (user_id, due_date, incomplete_reason_type),
+    INDEX ix_tasks_goal_due (goal_id, due_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 7. BẢNG PROGRESS
@@ -171,9 +181,10 @@ CREATE TABLE progress (
     CONSTRAINT fk_progress_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_progress_goal FOREIGN KEY (goal_id) REFERENCES goals(id) ON DELETE CASCADE,
     CONSTRAINT fk_progress_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL,
-    INDEX idx_progress_user_id (user_id),
-    INDEX idx_progress_goal_id (goal_id),
-    INDEX idx_progress_task_id (task_id)
+    INDEX ix_progress_user_id (user_id),
+    INDEX ix_progress_goal_id (goal_id),
+    INDEX ix_progress_task_id (task_id),
+    INDEX ix_progress_goal_created (goal_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 8. BẢNG PLAN_REVISIONS
@@ -189,8 +200,8 @@ CREATE TABLE plan_revisions (
     confirmed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_plan_revisions_goal FOREIGN KEY (goal_id) REFERENCES goals(id) ON DELETE CASCADE,
     CONSTRAINT fk_plan_revisions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    INDEX idx_plan_revisions_goal_id (goal_id),
-    INDEX idx_plan_revisions_user_id (user_id)
+    INDEX ix_plan_revisions_goal_id (goal_id),
+    INDEX ix_plan_revisions_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 9. BẢNG EVIDENCE
@@ -210,10 +221,12 @@ CREATE TABLE evidence (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_evidence_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_evidence_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+    CONSTRAINT uq_evidence_user_hash UNIQUE (user_id, file_hash),
     CONSTRAINT uq_evidence_user_task_hash UNIQUE (user_id, task_id, file_hash),
-    INDEX idx_evidence_user_id (user_id),
-    INDEX idx_evidence_task_id (task_id),
-    INDEX idx_evidence_file_hash (file_hash)
+    INDEX ix_evidence_user_id (user_id),
+    INDEX ix_evidence_task_id (task_id),
+    INDEX ix_evidence_file_hash (file_hash),
+    INDEX ix_evidence_user_status (user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 10. BẢNG NOTIFICATIONS
@@ -231,10 +244,12 @@ CREATE TABLE notifications (
     sent_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    INDEX idx_notifications_user_id (user_id),
-    INDEX idx_notifications_dedup_key (dedup_key),
-    INDEX idx_notifications_status (status),
-    INDEX idx_notifications_scheduled_at (scheduled_at)
+    INDEX ix_notifications_user_id (user_id),
+    INDEX ix_notifications_dedup_key (dedup_key),
+    INDEX ix_notifications_status (status),
+    INDEX ix_notifications_scheduled_at (scheduled_at),
+    INDEX ix_notifications_status_scheduled (status, scheduled_at),
+    INDEX ix_notifications_user_type_created (user_id, notification_type, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 11. BẢNG REVIEWS
@@ -251,8 +266,9 @@ CREATE TABLE reviews (
     ai_feedback TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    INDEX idx_reviews_user_id (user_id),
-    INDEX idx_reviews_period_start (period_start)
+    INDEX ix_reviews_user_id (user_id),
+    INDEX ix_reviews_period_start (period_start),
+    INDEX ix_reviews_user_type_period (user_id, review_type, period_start)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
