@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, HTMLResponse, RedirectResponse;
 from app.core.config import settings
 from app.core.db import init_db
-from app.routers import auth, audit, goals, tasks, planner, evidence, capacity
+from app.routers import auth, audit, goals, tasks, planner, evidence, capacity, expert
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -54,3 +54,4 @@ app.include_router(tasks.router)
 app.include_router(planner.router)
 app.include_router(evidence.router)
 app.include_router(capacity.router)
+app.include_router(expert.router)

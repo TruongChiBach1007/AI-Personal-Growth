@@ -8,4 +8,5 @@ uploads/*
 !uploads/.gitkeep
 .env
 venv/
+.venv/
 db/backups/*.sql

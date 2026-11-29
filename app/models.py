@@ -1,7 +1,11 @@
 from datetime import datetime, date, timezone
 from typing import Optional
 from sqlalchemy import Column, Index, Text, UniqueConstraint
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlmodel import SQLModel, Field
+
+
+LONG_TEXT_TYPE = Text().with_variant(MEDIUMTEXT(), "mysql")
 
 
 def utc_now() -> datetime:
@@ -198,6 +202,52 @@ class Review(SQLModel, table=True):
     summary_stats_json: str = Field(default="{}", sa_column=Column(Text))
     ai_feedback: Optional[str] = Field(default=None, sa_column=Column(Text))
     created_at: datetime = Field(default_factory=utc_now)
+
+
+class KnowledgeSource(SQLModel, table=True):
+    """Nguồn tài liệu bên ngoài kiểu NotebookLM (YouTube, PDF, DOCX, Web, Ghi chú) gắn theo Trụ cột."""
+    __tablename__ = "knowledge_sources"
+    __table_args__ = (
+        Index("ix_knowledge_sources_user_pillar", "user_id", "pillar_id"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    pillar_id: int = Field(index=True, foreign_key="pillars.id", ondelete="CASCADE")
+    source_type: str = Field(default="pdf", max_length=32)  # youtube | pdf | docx | web | text
+    title: str = Field(max_length=300)
+    source_url_or_name: str = Field(default="", max_length=500)
+    content_text: str = Field(default="", sa_column=Column(LONG_TEXT_TYPE))
+    summary: str = Field(default="", sa_column=Column(Text))
+    key_points_json: str = Field(default="[]", sa_column=Column(Text))
+    chunks_json: str = Field(default="[]", sa_column=Column(LONG_TEXT_TYPE))
+    word_count: int = Field(default=0)
+    is_active: bool = Field(default=True, index=True)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class ExpertChatSession(SQLModel, table=True):
+    """Phiên trò chuyện khai thác thông tin & tư vấn cá nhân hóa cùng Chuyên gia AI của từng trụ cột."""
+    __tablename__ = "expert_chat_sessions"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
+    pillar_id: int = Field(index=True, foreign_key="pillars.id", ondelete="CASCADE")
+    title: str = Field(default="Phiên tư vấn mới", max_length=255)
+    extracted_context_json: str = Field(default="{}", sa_column=Column(Text))
+    latest_draft_json: Optional[str] = Field(default=None, sa_column=Column(LONG_TEXT_TYPE))
+    updated_at: datetime = Field(default_factory=utc_now, index=True)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class ExpertChatMessage(SQLModel, table=True):
+    """Tin nhắn trong Boxchat Tư vấn giữa người dùng và Chuyên gia AI."""
+    __tablename__ = "expert_chat_messages"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    session_id: int = Field(index=True, foreign_key="expert_chat_sessions.id", ondelete="CASCADE")
+    role: str = Field(max_length=20)  # user | assistant
+    content: str = Field(default="", sa_column=Column(LONG_TEXT_TYPE))
+    citations_json: str = Field(default="[]", sa_column=Column(Text))
+    follow_up_questions_json: str = Field(default="[]", sa_column=Column(Text))
+    created_at: datetime = Field(default_factory=utc_now, index=True)
 
 
 # Ép mọi bảng dùng InnoDB + utf8mb4 (tiếng Việt, emoji) bất kể charset mặc định của server MySQL

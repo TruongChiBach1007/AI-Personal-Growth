@@ -13,19 +13,39 @@ from sqlmodel import Session, select
 from app.core.config import settings
 from app.core.db import get_session
 from app.core.security import get_password_hash, verify_password, create_access_token, get_current_user
-from app.models import User
+from app.models import User, LifeAudit, Pillar
 from app.schemas import APIResponse, UserRegister, UserLogin, UserProfileUpdate
 
 router = APIRouter(prefix="/auth", tags=["1. Auth & Profile"])
-def _user_public(user: User) -> dict:
-    """Thông tin người dùng trả về cho client, gồm cả kết quả khảo sát cá nhân hóa."""
+def _user_public(user: User, session: Optional[Session] = None) -> dict:
+    """Thông tin người dùng trả về cho client, gồm cả kết quả khảo sát cá nhân hóa & ưu tiên Life Audit."""
+    pillar_priorities = []
+    if session is not None and user.id is not None:
+        audits = session.exec(
+            select(LifeAudit)
+            .where(LifeAudit.user_id == user.id)
+            .order_by(LifeAudit.created_at.desc(), LifeAudit.id.desc())
+        ).all()
+        seen_pids = set()
+        pillars_by_id = {p.id: p.name for p in session.exec(select(Pillar)).all()}
+        for a in audits:
+            if a.pillar_id not in seen_pids:
+                seen_pids.add(a.pillar_id)
+                pillar_priorities.append({
+                    "pillar_id": a.pillar_id,
+                    "pillar_name": pillars_by_id.get(a.pillar_id, f"Trụ cột #{a.pillar_id}"),
+                    "score": a.score,
+                    "priority_group": a.priority_group,
+                    "current_state": a.current_state,
+                    "gap": a.gap,
+                })
     return {
         "id": user.id,
         "email": user.email,
         "full_name": user.full_name,
         "timezone": user.timezone,
         "free_hours_per_day": user.free_hours_per_day,
-        "rest_days": json.loads(user.rest_days_json),
+        "rest_days": json.loads(user.rest_days_json or "[6]"),
         "telegram_chat_id": user.telegram_chat_id,
         "occupation": user.occupation,
         "main_goal": user.main_goal,
@@ -33,6 +53,7 @@ def _user_public(user: User) -> dict:
         "health_status": user.health_status,
         "health_note": user.health_note,
         "onboarding_completed": user.onboarding_completed,
+        "pillar_priorities": pillar_priorities,
     }
 
 @router.post("/register", response_model=APIResponse)
@@ -65,13 +86,13 @@ def login(payload: UserLogin, session: Session = Depends(get_session)):
     return APIResponse(data={
         "access_token": token,
         "token_type": "bearer",
-        "user": _user_public(user),
+        "user": _user_public(user, session),
     })
 
 @router.get("/me", response_model=APIResponse)
-def get_me(current_user: User = Depends(get_current_user)):
+def get_me(session: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
     return APIResponse(data={
-        **_user_public(current_user),
+        **_user_public(current_user, session),
         "telegram_link_code": current_user.telegram_link_code,
     })
 
@@ -106,7 +127,7 @@ def complete_onboarding(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Lưu kết quả khảo sát cá nhân hóa và đánh dấu đã hoàn thành."""
+    """Lưu kết quả khảo sát cá nhân hóa + Life Audit 4 trụ cột ngay lần đầu đăng nhập."""
     current_user.occupation = payload.occupation.strip()
     current_user.main_goal = payload.main_goal.strip()
     current_user.interests_json = json.dumps(
@@ -114,11 +135,29 @@ def complete_onboarding(
     )
     current_user.health_status = payload.health_status
     current_user.health_note = (payload.health_note or "").strip() or None
+    if payload.free_hours_per_day is not None:
+        current_user.free_hours_per_day = payload.free_hours_per_day
+    if payload.rest_days is not None:
+        current_user.rest_days_json = json.dumps(payload.rest_days)
     current_user.onboarding_completed = True
     session.add(current_user)
+
+    if payload.pillar_audits:
+        for item in payload.pillar_audits:
+            session.add(
+                LifeAudit(
+                    user_id=current_user.id,
+                    pillar_id=item.pillar_id,
+                    score=item.score,
+                    current_state=item.current_state.strip(),
+                    gap=item.gap.strip(),
+                    priority_group=item.priority_group,
+                )
+            )
+
     session.commit()
     session.refresh(current_user)
-    return APIResponse(data=_user_public(current_user))
+    return APIResponse(data=_user_public(current_user, session))
 
 @router.post("/telegram-link-code", response_model=APIResponse)
 def generate_telegram_code(

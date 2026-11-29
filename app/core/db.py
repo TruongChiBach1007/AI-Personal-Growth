@@ -43,9 +43,13 @@ def init_db() -> None:
     """
     from app import models
 
-    if "pillars" not in inspect(engine).get_table_names():
+    existing_tables = set(inspect(engine).get_table_names())
+    if "pillars" not in existing_tables:
         if IS_MYSQL:
             raise RuntimeError("Database chưa có bảng. Chạy `alembic upgrade head` trước khi khởi động.")
+        SQLModel.metadata.create_all(engine)
+    else:
+        # Đảm bảo các bảng mở rộng mới (Notebook Sources, Expert Chat) luôn sẵn sàng kể cả trên DB cũ
         SQLModel.metadata.create_all(engine)
 
     with Session(engine) as session:

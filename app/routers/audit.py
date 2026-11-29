@@ -7,6 +7,76 @@ from app.schemas import APIResponse, LifeAuditSubmitRequest, CatalogCreateReques
 
 router = APIRouter(tags=["2. Catalogs (Pillars) & Optional Audit"])
 
+PRIORITY_WEIGHTS = {"focus": 3.0, "develop": 1.8, "maintain": 0.8}
+
+
+def compute_pillar_time_budgets(
+    pillars: list[Pillar],
+    latest_audits_by_pillar: dict[int, LifeAudit],
+    free_hours_per_day: float,
+) -> list[dict]:
+    """Tính toán phân bổ ngân sách thời gian & năng lượng mỗi ngày dựa trên mức độ ưu tiên 4 trụ cột."""
+    daily_total_min = max(30, int(round(free_hours_per_day * 60)))
+    raw_items = []
+    for p in pillars:
+        aud = latest_audits_by_pillar.get(p.id)
+        pgroup = aud.priority_group if aud else "develop"
+        w = PRIORITY_WEIGHTS.get(pgroup, 1.8)
+        raw_items.append((p, aud, pgroup, w))
+
+    total_w = sum(x[3] for x in raw_items) or 1.0
+    budgets = []
+    for p, aud, pgroup, w in raw_items:
+        share_pct = round((w / total_w) * 100.0, 1)
+        rec_minutes = max(15, int(round((w / total_w) * daily_total_min)))
+        budgets.append(
+            {
+                "pillar_id": p.id,
+                "pillar_code": p.code,
+                "pillar_name": p.name,
+                "score": aud.score if aud else 6,
+                "priority_group": pgroup,
+                "current_state": aud.current_state if aud else "",
+                "gap": aud.gap if aud else "",
+                "share_percent": share_pct,
+                "recommended_daily_minutes": rec_minutes,
+            }
+        )
+    # Sắp xếp trụ cột Trọng tâm lên đầu
+    rank_order = {"focus": 0, "develop": 1, "maintain": 2}
+    budgets.sort(key=lambda b: (rank_order.get(b["priority_group"], 1), b["pillar_id"] or 0))
+    return budgets
+
+
+@router.get("/audit/latest", response_model=APIResponse)
+def get_latest_life_audit(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Lấy kết quả đánh giá Life Audit mới nhất của người dùng kèm tỷ trọng phân bổ thời gian AI."""
+    pillars = session.exec(
+        select(Pillar).where((Pillar.user_id == None) | (Pillar.user_id == current_user.id))
+    ).all()
+    audits = session.exec(
+        select(LifeAudit)
+        .where(LifeAudit.user_id == current_user.id)
+        .order_by(LifeAudit.created_at.desc(), LifeAudit.id.desc())
+    ).all()
+    latest_by_pid: dict[int, LifeAudit] = {}
+    for a in audits:
+        if a.pillar_id not in latest_by_pid:
+            latest_by_pid[a.pillar_id] = a
+
+    budgets = compute_pillar_time_budgets(pillars, latest_by_pid, current_user.free_hours_per_day)
+    return APIResponse(
+        data={
+            "has_completed_audit": len(latest_by_pid) > 0,
+            "free_hours_per_day": current_user.free_hours_per_day,
+            "daily_limit_minutes": int(current_user.free_hours_per_day * 60),
+            "pillar_budgets": budgets,
+        }
+    )
+
 @router.get("/pillars", response_model=APIResponse)
 def list_catalogs(
     session: Session = Depends(get_session),

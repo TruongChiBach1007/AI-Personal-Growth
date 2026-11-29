@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from typing import Any
 from sqlmodel import Session, select
 from app.core.config import settings
+from app.core.llm import get_genai_client
 from app.models import Goal, Task, Milestone, User
 from app.schemas import (
     GoalCreateRequest,
@@ -17,6 +18,8 @@ from app.schemas import (
     MonthlyTargetItem,
     WeeklyTargetItem,
     DailySampleTaskItem,
+    MonthlyRoadmapItem,
+    WeeklyRoadmapItem,
 )
 
 logger = logging.getLogger(__name__)
@@ -300,6 +303,278 @@ def decompose_goal_python(
         "months_created": len(created_months),
         "weeks_created": len(created_weeks),
         "sample_tasks_created": len(created_tasks)
+    }
+
+
+def decompose_confirmed_draft_to_db(
+    session: Session,
+    user: User,
+    pillar_id: int,
+    start_date: date,
+    deadline: date,
+    verification_level: str,
+    draft: AIPlanDraftSchema,
+) -> dict[str, Any]:
+    """
+    Phân rã Bản đề xuất Cá nhân hóa đã được người dùng duyệt thành Cây Mục tiêu 4 cấp thực chất:
+    - Cấp 1 (Year/Root): Định hướng mục tiêu lớn (tiêu đề chuẩn, chiến lược tổng thể).
+    - Cấp 2 (Month): Các giai đoạn tháng mang tiêu đề chuyên môn rõ ràng (từ monthly_roadmap).
+    - Cấp 3 (Week): Các chặng tuần cụ thể hóa từ tháng (từ weekly_roadmap) — TUYỆT ĐỐI KHÔNG chia lẻ vô nghĩa kiểu '0.07 đơn vị'.
+    - Cấp 4 (Day Tasks): Các đầu việc hành động chi tiết từng ngày (học gì, tập gì, phương pháp nào, bao nhiêu phút)
+      được rải trực tiếp vào lịch làm việc thực tế (bao gồm cả hôm nay nếu nằm trong khung kế hoạch).
+    """
+    if not draft.monthly_roadmap and not draft.daily_sample_tasks:
+        # Tương thích ngược nếu client cũ gọi confirm mà không có roadmap chi tiết
+        fallback_req = GoalCreateRequest(
+            pillar_id=pillar_id,
+            title=draft.suggested_title,
+            description=draft.strategy_overview or ("Giả định: " + "; ".join(draft.assumptions)),
+            goal_type=draft.goal_type,
+            target_value=max(1.0, draft.target_value),
+            unit=draft.unit or "buổi",
+            frequency_per_week=draft.frequency_per_week or 4,
+            is_hard_habit=draft.is_hard_habit,
+            daily_throughput_limit=draft.daily_throughput_limit,
+            start_date=start_date,
+            deadline=deadline,
+            verification_level=verification_level,  # type: ignore[arg-type]
+            milestones=draft.milestones,
+        )
+        return decompose_goal_python(session, user, fallback_req)
+
+    rest_days = json.loads(user.rest_days_json or "[6]")
+    requires_ev = verification_level == "required"
+    default_rank = 1 if draft.is_hard_habit else (2 if draft.goal_type == "project" else 2)
+
+    total_days = max(7, (deadline - start_date).days + 1)
+    num_months = max(1, min(12, math.ceil(total_days / 30)))
+
+    # Chuẩn bị danh sách đầu việc hàng ngày đã được cá nhân hóa
+    blueprint_tasks = [t for t in draft.daily_sample_tasks if t.title.strip()]
+    if not blueprint_tasks:
+        blueprint_tasks = [
+            DailySampleTaskItem(
+                day_offset=0,
+                title=f"Thực hiện phiên trọng tâm: {draft.suggested_title[:80]}",
+                method_guide="Tập trung sâu không xao nhãng, ghi nhận kết quả sau buổi.",
+                estimated_minutes=45,
+                is_hard_habit=draft.is_hard_habit,
+            )
+        ]
+
+    freq_per_week = draft.frequency_per_week or min(6, max(3, 7 - len(rest_days)))
+    estimated_total_sessions = float(max(len(blueprint_tasks), num_months * 4 * freq_per_week))
+
+    desc_parts = []
+    if draft.strategy_overview:
+        desc_parts.append(draft.strategy_overview.strip())
+    if draft.assumptions:
+        desc_parts.append("Cơ sở cá nhân hóa: " + "; ".join(draft.assumptions))
+
+    # 1. Tạo Root Goal (Cấp định hướng lớn)
+    root_goal = Goal(
+        user_id=user.id,
+        pillar_id=pillar_id,
+        parent_id=None,
+        title=draft.suggested_title.strip(),
+        description=" | ".join(desc_parts)[:2000],
+        level="year",
+        goal_type=draft.goal_type,
+        target_value=round(max(1.0, draft.target_value or estimated_total_sessions), 1),
+        unit=draft.unit.strip() or "buổi",
+        frequency_per_week=freq_per_week,
+        is_hard_habit=draft.is_hard_habit,
+        daily_throughput_limit=draft.daily_throughput_limit,
+        start_date=start_date,
+        deadline=deadline,
+        verification_level=verification_level,
+        assumptions_json=json.dumps(draft.assumptions, ensure_ascii=False),
+        is_locked=False,
+        version=1,
+    )
+    session.add(root_goal)
+    session.flush()
+
+    # Lưu Milestones nếu có
+    prev_ms_id = None
+    for idx_ms, ms_in in enumerate(draft.milestones, start=1):
+        ms_dl = min(deadline, start_date + timedelta(days=max(1, ms_in.deadline_offset_days)))
+        ms_row = Milestone(
+            goal_id=root_goal.id,
+            title=ms_in.title,
+            order_index=ms_in.order_index or idx_ms,
+            estimated_hours=ms_in.estimated_hours,
+            depends_on_id=prev_ms_id,
+            deadline=ms_dl,
+        )
+        session.add(ms_row)
+        session.flush()
+        prev_ms_id = ms_row.id
+
+    # 2. Tạo các Mục tiêu Tháng (từ monthly_roadmap)
+    roadmap_months = list(draft.monthly_roadmap)
+    created_months: list[Goal] = []
+    created_weeks: list[Goal] = []
+    created_tasks: list[Task] = []
+
+    roadmap_weeks_by_month: dict[int, list[WeeklyRoadmapItem]] = {}
+    for w_item in draft.weekly_roadmap:
+        roadmap_weeks_by_month.setdefault(w_item.month_index, []).append(w_item)
+
+    all_weeks_flat = list(draft.weekly_roadmap)
+    global_week_counter = 0
+
+    for m_idx in range(num_months):
+        m_num = m_idx + 1
+        m_start = start_date + timedelta(days=m_idx * 30)
+        m_end = min(deadline, m_start + timedelta(days=29)) if m_idx < num_months - 1 else deadline
+        if m_start > deadline:
+            break
+
+        if m_idx < len(roadmap_months):
+            rm = roadmap_months[m_idx]
+            m_title = rm.title.strip()
+            if not m_title.lower().startswith("tháng"):
+                m_title = f"Tháng {m_num}: {m_title}"
+            m_desc = f"{rm.focus_summary} | Đích tháng: {rm.target_metric}".strip(" |")
+        else:
+            m_title = f"Tháng {m_num}: Tăng tốc thực thi & củng cố kỷ luật — {draft.suggested_title[:70]}"
+            m_desc = "Duy trì đều đặn các đầu việc cốt lõi và đánh giá tiến bộ cuối tháng."
+
+        m_goal = Goal(
+            user_id=user.id,
+            pillar_id=pillar_id,
+            parent_id=root_goal.id,
+            title=m_title[:250],
+            description=m_desc[:1000],
+            level="month",
+            goal_type=draft.goal_type,
+            target_value=float(freq_per_week * 4),
+            unit="buổi hoàn thành",
+            frequency_per_week=freq_per_week,
+            is_hard_habit=draft.is_hard_habit,
+            daily_throughput_limit=draft.daily_throughput_limit,
+            start_date=m_start,
+            deadline=m_end,
+            verification_level=verification_level,
+        )
+        session.add(m_goal)
+        session.flush()
+        created_months.append(m_goal)
+
+        # 3. Chia từng Tháng thành các Tuần cụ thể
+        month_week_candidates = roadmap_weeks_by_month.get(m_num, [])
+        for w_in_m in range(4):
+            w_start = m_start + timedelta(days=w_in_m * 7)
+            w_end = min(m_end, w_start + timedelta(days=6))
+            if w_start > m_end:
+                break
+            global_week_counter += 1
+
+            if w_in_m < len(month_week_candidates):
+                rw = month_week_candidates[w_in_m]
+                w_title = rw.title.strip()
+                w_desc = rw.focus_actions.strip()
+            elif global_week_counter - 1 < len(all_weeks_flat):
+                rw = all_weeks_flat[global_week_counter - 1]
+                w_title = rw.title.strip()
+                w_desc = rw.focus_actions.strip()
+            else:
+                sample_focus = blueprint_tasks[(global_week_counter - 1) % len(blueprint_tasks)].title
+                w_title = f"Tuần {global_week_counter}: Thực hành chuyên sâu — {sample_focus[:80]}"
+                w_desc = "Hoàn thành đầy đủ các phiên hành động trọng tâm trong tuần."
+
+            if not w_title.lower().startswith("tuần"):
+                w_title = f"Tuần {global_week_counter}: {w_title}"
+
+            w_goal = Goal(
+                user_id=user.id,
+                pillar_id=pillar_id,
+                parent_id=m_goal.id,
+                title=w_title[:250],
+                description=w_desc[:1000],
+                level="week",
+                goal_type=draft.goal_type,
+                target_value=float(freq_per_week),
+                unit="nhiệm vụ",
+                frequency_per_week=freq_per_week,
+                is_hard_habit=draft.is_hard_habit,
+                daily_throughput_limit=draft.daily_throughput_limit,
+                start_date=w_start,
+                deadline=w_end,
+                verification_level=verification_level,
+            )
+            session.add(w_goal)
+            session.flush()
+            created_weeks.append(w_goal)
+
+            # 4. Rải các Hành động Ngày chi tiết (cho 4 tuần đầu tiên + tuần chứa ngày hôm nay)
+            today_dt = date.today()
+            is_current_week = w_start <= today_dt <= w_end
+            if global_week_counter <= 4 or is_current_week:
+                workdays = get_available_workdays(w_start, w_end, rest_days) or [w_start]
+                # Đảm bảo hôm nay luôn có hành động bắt đầu ngay nếu hôm nay thuộc tuần hiện tại
+                if is_current_week and today_dt not in workdays:
+                    workdays = sorted(set([today_dt] + workdays))
+
+                selected_days = workdays[:freq_per_week] if freq_per_week >= len(workdays) - 1 else workdays[:freq_per_week]
+                if is_current_week and today_dt not in selected_days:
+                    selected_days = sorted(set([today_dt] + selected_days[: max(1, freq_per_week - 1)]))
+
+                for d_idx, d_val in enumerate(selected_days):
+                    # Vào ngày hôm nay hoặc ngày khởi đầu, nếu kế hoạch có 2 hoạt động bổ trợ ngắn (VD Học lý thuyết + Ôn Flashcard <= 90p),
+                    # có thể xếp tối đa 2 đầu việc con rõ ràng trong ngày nếu tổng phút <= quỹ giờ rảnh.
+                    primary_bp = blueprint_tasks[(global_week_counter + d_idx - 1) % len(blueprint_tasks)]
+                    is_pinned = bool(primary_bp.is_hard_habit or draft.is_hard_habit)
+                    pin_prefix = "📌 " if is_pinned and not primary_bp.title.startswith("📌") else ""
+                    method_suffix = f" · [{primary_bp.method_guide}]" if primary_bp.method_guide.strip() else ""
+                    task_title = f"{pin_prefix}{primary_bp.title.strip()}{method_suffix}"[:250]
+
+                    t_main = Task(
+                        user_id=user.id,
+                        goal_id=w_goal.id,
+                        title=task_title,
+                        due_date=d_val,
+                        estimated_minutes=max(15, int(primary_bp.estimated_minutes or 45)),
+                        target_value=1.0,
+                        unit="phiên",
+                        is_hard_habit=is_pinned,
+                        priority_rank=1 if is_pinned else default_rank,
+                        requires_evidence=requires_ev,
+                    )
+                    session.add(t_main)
+                    created_tasks.append(t_main)
+
+                    # Nếu có từ 2 đầu việc hàng ngày khác nhau trở lên (VD: Ôn bài mới + Luyện đề/Flashcard) và còn dư quỹ giờ
+                    if len(blueprint_tasks) >= 2 and d_val == today_dt:
+                        second_bp = blueprint_tasks[(global_week_counter + d_idx) % len(blueprint_tasks)]
+                        if second_bp.title.strip() != primary_bp.title.strip():
+                            sec_method = f" · [{second_bp.method_guide}]" if second_bp.method_guide.strip() else ""
+                            t_sec = Task(
+                                user_id=user.id,
+                                goal_id=w_goal.id,
+                                title=f"{second_bp.title.strip()}{sec_method}"[:250],
+                                due_date=d_val,
+                                estimated_minutes=max(15, int(second_bp.estimated_minutes or 25)),
+                                target_value=1.0,
+                                unit="phiên",
+                                is_hard_habit=False,
+                                priority_rank=2,
+                                requires_evidence=False,
+                            )
+                            session.add(t_sec)
+                            created_tasks.append(t_sec)
+
+    session.commit()
+    session.refresh(root_goal)
+    return {
+        "year_goal_id": root_goal.id,
+        "title": root_goal.title,
+        "goal_type": root_goal.goal_type,
+        "is_hard_habit": root_goal.is_hard_habit,
+        "months_created": len(created_months),
+        "weeks_created": len(created_weeks),
+        "sample_tasks_created": len(created_tasks),
     }
 
 # ==========================================================
@@ -615,17 +890,24 @@ def generate_ai_plan_draft(req: PlannerDraftRequest, user: User) -> tuple[AIPlan
         return build_fallback_ai_draft(req, user), "python_fallback_no_api_key"
 
     try:
-        from google import genai
         from google.genai import types
-        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        client = get_genai_client()
+        if client is None:
+            return build_fallback_ai_draft(req, user), "python_fallback_no_api_key"
     except Exception as e:
         logger.warning(f"Không khởi tạo được Gemini SDK: {e}")
         return build_fallback_ai_draft(req, user), "python_fallback_sdk_error"
 
     prompt = f"""
-Bạn là AI Adaptive Planner cá nhân hóa. 4 trụ cột chỉ là Catalog phân loại.
-Hãy phân tích mục tiêu sau của người dùng:
-- Mục tiêu: "{req.raw_goal_statement}"
+Bạn là Chuyên gia AI Hoạch định Mục tiêu Cá nhân hóa thực tế.
+QUY TẮC SỐ 1 (CỰC KỲ QUAN TRỌNG):
+- TUYỆT ĐỐI CẤM chia cơ học con số trong tên mục tiêu thành các đơn vị vô nghĩa (VD: CẤM chia "6 múi" thành "0.5 múi/tháng", CẤM chia "học bổng kỳ 2" thành "0.07 đơn vị/tuần", CẤM chia "IELTS 7.0" thành "0.6 điểm/tháng").
+- Hãy quy đổi mục tiêu kết quả thành CHỈ SỐ HÀNH ĐỘNG ĐO LƯỜNG ĐƯỢC (VD: số buổi học sâu/tuần, số buổi tập kháng lực/tuần, % hoàn thành lộ trình).
+- Phân rã từ Tiêu đề lớn -> `monthly_roadmap` (tiêu đề từng tháng mang tính định hướng giai đoạn) -> `weekly_roadmap` (tiêu đề từng tuần cụ thể hơn) -> `daily_sample_tasks` (3-4 đầu việc hành động chi tiết từng ngày: làm gì, học/tập nội dung gì, bằng phương pháp nào trong `method_guide`, bao nhiêu phút, TUYỆT ĐỐI KHÔNG lặp lại nguyên xi câu nhập ban đầu của người dùng).
+
+Thông tin đầu vào của người dùng:
+- Mục tiêu mong muốn: "{req.raw_goal_statement}"
+- Trả lời bổ sung (nếu có): {json.dumps(req.user_answers or {}, ensure_ascii=False)}
 - Có phải Hard Habit bắt buộc trong ngày không: {req.is_hard_habit}
 - Giới hạn năng lực mỗi ngày (daily_throughput_limit): {req.daily_throughput_limit}
 - Ngày bắt đầu: {req.start_date} | Hạn hoàn thành: {req.deadline}

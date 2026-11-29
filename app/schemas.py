@@ -18,13 +18,25 @@ class UserLogin(BaseModel):
     password: str
 HealthStatusCode = Literal["healthy", "low_activity", "chronic", "recovering", "prefer_not_say"]
 
+class OnboardingPillarAuditItem(BaseModel):
+    """Kết quả trắc nghiệm Life Audit cho từng trụ cột ngay lúc mới đăng nhập."""
+    pillar_id: int
+    score: int = Field(default=6, ge=1, le=10)
+    priority_group: Literal["focus", "develop", "maintain"] = "develop"
+    current_state: str = ""
+    gap: str = ""
+
+
 class OnboardingRequest(BaseModel):
-    """Khảo sát cá nhân hóa sau khi tạo tài khoản mới."""
-    occupation: str = Field(min_length=2, max_length=255, description="Nghề nghiệp hiện tại")
-    main_goal: str = Field(min_length=5, max_length=2000, description="Mục tiêu lớn nhất")
+    """Khảo sát cá nhân hóa + Life Audit trắc nghiệm 4 trụ cột ngay lần đầu đăng nhập."""
+    occupation: str = Field(min_length=2, max_length=255, description="Nghề nghiệp / Vai trò hiện tại")
+    main_goal: str = Field(min_length=3, max_length=2000, description="Định hướng lớn nhất")
     interests: list[str] = Field(default_factory=list, max_length=20, description="Sở thích")
     health_status: HealthStatusCode = Field(description="Tình trạng sức khỏe (mã cố định)")
     health_note: Optional[str] = Field(default=None, max_length=1000)
+    free_hours_per_day: Optional[float] = Field(default=None, ge=0.5, le=16.0)
+    rest_days: Optional[list[int]] = Field(default=None, description="0=Thứ 2 ... 6=Chủ nhật")
+    pillar_audits: Optional[list[OnboardingPillarAuditItem]] = Field(default=None)
 class UserProfileUpdate(BaseModel):
     full_name: Optional[str] = None
     timezone: Optional[str] = "Asia/Ho_Chi_Minh"
@@ -113,24 +125,56 @@ class WeeklyTargetItem(BaseModel):
 class DailySampleTaskItem(BaseModel):
     day_offset: int = 0
     title: str = ""
+    method_guide: str = Field(default="", description="Hướng dẫn cách thực hiện / phương pháp cụ thể trong ngày")
     estimated_minutes: int = 45
     is_hard_habit: bool = False
+
+
+class MonthlyRoadmapItem(BaseModel):
+    """Mốc kế hoạch cấp Tháng (tiêu đề giai đoạn lớn + trọng tâm tháng)."""
+    month_index: int = 1
+    title: str = Field(description="VD: Tháng 1 - Nắm chắc nền tảng lý thuyết & xây dựng hệ thống Flashcard")
+    focus_summary: str = Field(default="", description="Phương pháp và kết quả cần đạt trong tháng này")
+    target_metric: str = Field(default="", description="Chỉ số kiểm chứng thực tế cuối tháng")
+
+
+class WeeklyRoadmapItem(BaseModel):
+    """Mốc kế hoạch cấp Tuần chia nhỏ từ Tháng."""
+    week_index: int = 1
+    month_index: int = 1
+    title: str = Field(description="VD: Tuần 1 - Hệ thống hóa đề cương 3 môn nhiều tín chỉ & ôn chương 1-2")
+    focus_actions: str = Field(default="", description="Các đầu việc trọng tâm cần hoàn thành trong tuần")
+
+
+class DiscoveryQuestionItem(BaseModel):
+    """Câu hỏi thăm dò dạng bảng khảo sát tương tác để thu thập thông tin lập kế hoạch."""
+    question_id: str = "q1"
+    question: str = Field(description="Câu hỏi thăm dò cụ thể, sát thực tế mục tiêu người dùng vừa nhập")
+    placeholder: str = Field(default="", description="Ví dụ gợi ý cách trả lời")
+    suggested_options: list[str] = Field(default_factory=list, description="3-4 lựa chọn trắc nghiệm gợi ý nhanh")
+
 
 class AIPlanDraftSchema(BaseModel):
     goal_type: Literal["measurable", "project", "habit"]
     suggested_title: str
+    strategy_overview: str = Field(
+        default="",
+        description="Tóm tắt chiến lược chuyên gia: học/tập cái gì, bao lâu mỗi ngày, dùng phương pháp khoa học nào",
+    )
     target_value: float
     unit: str
     frequency_per_week: Optional[int] = None
     is_hard_habit: bool = False
     daily_throughput_limit: Optional[float] = None
     needs_clarification: bool = False
-    clarifying_questions: list[str] = Field(default_factory=list, max_length=3)
+    clarifying_questions: list[str] = Field(default_factory=list, max_length=5)
     assumptions: list[str] = Field(default_factory=list)
     uncertainties: list[str] = Field(default_factory=list)
     milestones: list[MilestoneInput] = Field(default_factory=list)
     monthly_targets: list[MonthlyTargetItem] = Field(default_factory=list)
     weekly_targets: list[WeeklyTargetItem] = Field(default_factory=list)
+    monthly_roadmap: list[MonthlyRoadmapItem] = Field(default_factory=list)
+    weekly_roadmap: list[WeeklyRoadmapItem] = Field(default_factory=list)
     daily_sample_tasks: list[DailySampleTaskItem] = Field(default_factory=list)
 
 class PlannerConfirmRequest(BaseModel):
@@ -201,3 +245,69 @@ class WeeklyMetricsInput(BaseModel):
     evidence_coverage_rate: float
     reasons_breakdown: dict[str, int]
     pillar_progress: dict[str, float]
+
+
+# --- AI PILLAR EXPERT & NOTEBOOKLM SOURCES ---
+SourceTypeLiteral = Literal["youtube", "pdf", "docx", "web", "text"]
+
+
+class KnowledgeLinkRequest(BaseModel):
+    pillar_id: int
+    source_type: Literal["youtube", "web", "text"] = "youtube"
+    url_or_title: str = Field(min_length=2, max_length=500)
+    raw_text: Optional[str] = None
+
+
+class KnowledgeToggleRequest(BaseModel):
+    is_active: bool
+
+
+class GeminiSourceSummarySchema(BaseModel):
+    """Schema tóm tắt tài liệu gửi cho Gemini (không chứa dict[str, Any])."""
+    title: str = ""
+    summary: str = ""
+    key_points: list[str] = Field(default_factory=list)
+
+
+class CitationItem(BaseModel):
+    source_title: str = ""
+    locator: str = ""
+    snippet: str = ""
+
+
+class ExtractedFactItem(BaseModel):
+    key: str = ""
+    value: str = ""
+
+
+class GeminiExpertTurnSchema(BaseModel):
+    """Schema phản hồi của Chuyên gia AI theo trụ cột (tương thích 100% Gemini response_schema)."""
+    expert_reply_markdown: str
+    discovery_stage: Literal["discovering", "ready_to_plan", "plan_generated"] = "discovering"
+    readiness_score: int = Field(default=40, ge=0, le=100)
+    discovery_form: list[DiscoveryQuestionItem] = Field(
+        default_factory=list,
+        description="Bảng 3-4 câu hỏi thăm dò kèm gợi ý chọn nhanh khi người dùng mới đặt mục tiêu",
+    )
+    follow_up_questions: list[str] = Field(default_factory=list)
+    quick_replies: list[str] = Field(default_factory=list)
+    extracted_facts: list[ExtractedFactItem] = Field(default_factory=list)
+    citations: list[CitationItem] = Field(default_factory=list)
+    proposed_plan: Optional[AIPlanDraftSchema] = None
+
+
+class ExpertSessionCreateRequest(BaseModel):
+    pillar_id: int
+    title: Optional[str] = None
+
+
+class ExpertChatTurnRequest(BaseModel):
+    session_id: Optional[int] = None
+    pillar_id: int
+    message: str = Field(min_length=1, max_length=4000)
+    source_ids: Optional[list[int]] = None
+    force_generate_plan: bool = False
+    start_date: date = Field(default_factory=date.today)
+    deadline: Optional[date] = None
+    is_hard_habit: bool = False
+    daily_throughput_limit: Optional[float] = None

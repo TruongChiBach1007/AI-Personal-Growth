@@ -222,6 +222,47 @@ def inject_styles() -> None:
         .interest-row { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.4rem; }
         .interest-chip { padding:.3rem .65rem; border-radius:999px; background:var(--accent-soft); color:#5b42c8; font-size:.76rem; font-weight:700; }
         .survey-step { color:var(--accent); font-size:.72rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+
+        /* --- AI Expert & NotebookLM Components --- */
+        .expert-banner {
+            display:flex; align-items:flex-start; justify-content:space-between; gap:1.1rem;
+            padding:1.2rem 1.4rem; border-radius:18px; background:linear-gradient(135deg,#ffffff 0%,#f7f5ff 100%);
+            border:1px solid #e3dcff; box-shadow:0 8px 24px rgba(115,87,232,.06); margin:.45rem 0 1.15rem;
+        }
+        .expert-avatar {
+            width:52px; height:52px; flex-shrink:0; display:flex; align-items:center; justify-content:center;
+            border-radius:16px; font-size:1.65rem; background:var(--accent-soft); border:1px solid #dfd7ff;
+        }
+        .expert-badge {
+            display:inline-block; padding:.22rem .6rem; border-radius:999px; font-size:.69rem;
+            font-weight:800; letter-spacing:.05em; text-transform:uppercase; background:#ede8ff; color:#5b42c8;
+            margin-bottom:.28rem;
+        }
+        .expert-title { color:var(--ink); font:800 1.12rem 'Manrope',sans-serif; margin:0; }
+        .expert-tagline { color:var(--muted); font-size:.85rem; line-height:1.5; margin-top:.22rem; }
+        .ctx-chip-row { display:flex; flex-wrap:wrap; gap:.42rem; margin-top:.65rem; }
+        .ctx-chip {
+            display:inline-flex; align-items:center; gap:5px; padding:.26rem .62rem; border-radius:999px;
+            background:#fff; border:1px solid var(--line); color:#4a5068; font-size:.74rem; font-weight:650;
+        }
+        .source-card {
+            padding:.75rem .9rem; border-radius:13px; border:1px solid var(--line); background:var(--surface-soft);
+            margin-bottom:.45rem;
+        }
+        .source-type-pill {
+            display:inline-block; padding:.14rem .48rem; border-radius:6px; font-size:.65rem; font-weight:800;
+            text-transform:uppercase; letter-spacing:.05em; background:#ece8ff; color:#5b42c8; margin-right:.4rem;
+        }
+        .citation-box {
+            margin-top:.55rem; padding:.55rem .78rem; border-radius:11px; background:#f6f4ff;
+            border-left:3px solid var(--accent); font-size:.78rem; color:#4b5068; line-height:1.45;
+        }
+        .fact-item {
+            padding:.48rem .7rem; border-radius:10px; background:var(--surface-soft);
+            border:1px solid var(--line); margin-bottom:.38rem; font-size:.8rem;
+        }
+        .fact-key { color:var(--muted); font-size:.68rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
+        .fact-val { color:var(--ink); font-weight:650; margin-top:.12rem; }
         @media (max-width: 700px) {
             .profile-grid { grid-template-columns:1fr; }
             .profile-wide { grid-column: auto; }
@@ -294,7 +335,7 @@ def render_sidebar() -> None:
         st.page_link("pages/Dashboard.py", label="Dashboard", icon="📊")
         st.page_link("pages/Goal_Hierarchy.py", label="Mục tiêu 4 cấp", icon="🎯")
         st.page_link("pages/Month_Tracker.py", label="Theo dõi 30 ngày", icon="📊")
-        st.page_link("pages/AI_Planner.py", label="AI Planner", icon="🧠")
+        st.page_link("pages/AI_Planner.py", label="AI Chuyên gia & Planner", icon="🧠")
         st.page_link("pages/Evidence.py", label="Gửi minh chứng", icon="📎")
         st.page_link("pages/Life_Audit.py", label="Life Audit", icon="🧭")
         st.page_link("pages/Weekly_Review.py", label="Weekly Review", icon="📈")
@@ -373,6 +414,120 @@ HEALTH_OPTIONS = {
     "prefer_not_say": "Tôi không muốn chia sẻ",
 }
 
+OCCUPATION_CHOICES = [
+    "🎓 Sinh viên đại học / Cao đẳng",
+    "💻 Kỹ sư / Nhân viên văn phòng",
+    "🚀 Freelancer / Tự kinh doanh",
+    "📚 Học sinh / Đang ôn thi",
+    "🎨 Thiết kế / Sáng tạo nội dung",
+    "✍️ Khác (tự nhập bên dưới)",
+]
+
+FREE_HOURS_CHOICES = {
+    1.5: "1.5 giờ/ngày · Lịch bận rộn, ưu tiên chia việc ngắn gọn",
+    2.5: "2.5 giờ/ngày · Cân bằng tốt giữa học tập/làm việc và bản thân",
+    3.5: "3.5 giờ/ngày · Dư dả năng lượng để bứt phá mục tiêu lớn",
+    5.0: "5.0 giờ/ngày · Giai đoạn nước rút hoặc kỳ nghỉ nhiều thời gian",
+}
+
+PRIORITY_GROUP_LABELS = {
+    "focus": "🔥 Trọng tâm ưu tiên #1",
+    "develop": "🌱 Phát triển đều đặn",
+    "maintain": "🛡️ Duy trì nhẹ nhàng",
+}
+
+PILLAR_QUIZ_BANK = {
+    "finance": {
+        "icon": "💼",
+        "states": [
+            ("Đang đi học / tích lũy nền tảng, chưa có nguồn thu nhập ổn định", 5),
+            ("Đã có công việc / thu nhập cơ bản nhưng chưa rõ lộ trình thăng tiến", 6),
+            ("Chi tiêu chưa kỷ luật, cần quản lý tài chính & tiết kiệm tốt hơn", 4),
+            ("Công việc và quản lý tài chính đang ổn định, đi đúng hướng", 8),
+        ],
+        "gaps": [
+            "Hoàn thiện dự án thực tế & nâng cấp CV để xin thực tập / việc làm tốt",
+            "Xây dựng thói quen tiết kiệm hàng tháng & lập quỹ dự phòng",
+            "Tăng thu nhập chính hoặc phát triển thêm kỹ năng kiếm tiền phụ",
+            "Giữ nhịp công việc hiện tại ổn định để ưu tiên trụ cột khác",
+        ],
+    },
+    "intellect": {
+        "icon": "📚",
+        "states": [
+            ("Đang bị ngợp kiến thức trên trường/chỗ làm, học trước quên sau", 4),
+            ("Vẫn học đều nhưng dễ mất tập trung, muốn bứt phá GPA / Học bổng", 6),
+            ("Có nền tảng ổn, muốn chinh phục ngoại ngữ hoặc kỹ năng chuyên sâu mới", 7),
+            ("Duy trì kỷ luật tự học sâu và đọc sách rất tốt mỗi ngày", 9),
+        ],
+        "gaps": [
+            "Đạt Học bổng KKHT / nâng cao điểm GPA trong học kỳ tới",
+            "Chinh phục chứng chỉ ngoại ngữ (IELTS / TOEIC / Giao tiếp tự tin)",
+            "Làm chủ mảng kiến thức chuyên ngành / công nghệ mới có chiều sâu",
+            "Duy trì thói quen đọc sách 20-30 phút mỗi ngày",
+        ],
+    },
+    "health": {
+        "icon": "🏋️",
+        "states": [
+            ("Ít vận động, ngồi máy tính nhiều, hay thức khuya và mệt mỏi", 4),
+            ("Sức khỏe bình thường nhưng tập luyện ngắt quãng, chưa thành thói quen", 6),
+            ("Đang vận động cơ bản, muốn cải thiện hình thể (giảm mỡ / săn chắc cơ)", 7),
+            ("Đang duy trì lịch tập luyện, ăn uống và giấc ngủ khá kỷ luật", 9),
+        ],
+        "gaps": [
+            "Giảm mỡ, tăng cơ săn chắc & cải thiện vóc dáng rõ rệt",
+            "Ngủ sớm đúng giờ, khắc phục đau mỏi lưng/vai gáy và tăng năng lượng",
+            "Rèn sức bền tim mạch (chạy bộ, bơi lội hoặc thể thao hàng tuần)",
+            "Duy trì vận động nhẹ nhàng 15-20 phút mỗi ngày",
+        ],
+    },
+    "family": {
+        "icon": "🤝",
+        "states": [
+            ("Lịch bận chạy deadline nên ít trò chuyện sâu cùng gia đình/người thân", 4),
+            ("Vẫn giữ liên lạc cơ bản nhưng muốn có thêm thời gian chất lượng thực sự", 6),
+            ("Gia đình êm ấm, muốn mở rộng thêm bạn bè tốt và mối quan hệ tích cực", 7),
+            ("Các mối quan hệ gia đình và bạn bè đều gắn kết, ấm áp", 9),
+        ],
+        "gaps": [
+            "Dành thời gian chất lượng không điện thoại bên gia đình mỗi tuần",
+            "Duy trì thói quen gọi điện hỏi thăm bố mẹ / người thân đều đặn",
+            "Rèn kỹ năng giao tiếp tinh tế, lắng nghe sâu & kết nối bạn đồng hành",
+            "Giữ cân bằng cảm xúc, không mang áp lực công việc về nhà",
+        ],
+    },
+    "default": {
+        "icon": "✨",
+        "states": [
+            ("Mới bắt đầu quan tâm, chưa có thói quen hay kế hoạch rõ ràng", 4),
+            ("Đang thực hiện ở mức cơ bản nhưng chưa đều đặn hàng tuần", 6),
+            ("Đang tiến bộ khá tốt, muốn nâng cao chất lượng đầu ra", 8),
+        ],
+        "gaps": [
+            "Xây dựng lộ trình bài bản từ cơ bản đến nâng cao",
+            "Duy trì thói quen kỷ luật đều đặn mỗi tuần",
+            "Giữ mức duy trì nhẹ nhàng, vừa sức",
+        ],
+    },
+}
+
+
+def resolve_quiz_key(pillar: dict) -> str:
+    code = str(pillar.get("code") or "").lower()
+    name = str(pillar.get("name") or "").lower()
+    if code in PILLAR_QUIZ_BANK:
+        return code
+    if any(k in name for k in ["sức khỏe", "thể chất", "health"]):
+        return "health"
+    if any(k in name for k in ["tài chính", "sự nghiệp", "finance"]):
+        return "finance"
+    if any(k in name for k in ["gia đình", "quan hệ", "family"]):
+        return "family"
+    if any(k in name for k in ["trí tuệ", "tri thức", "phát triển", "học"]):
+        return "intellect"
+    return "default"
+
 
 def first_name(user: dict) -> str:
     """Lấy tên gọi (từ cuối của họ và tên, theo cách xưng hô tiếng Việt)."""
@@ -383,7 +538,7 @@ def first_name(user: dict) -> str:
 
 
 def render_personal_summary(user: dict) -> None:
-    """Thẻ thông tin cá nhân lấy từ khảo sát."""
+    """Thẻ thông tin cá nhân & thứ tự ưu tiên 4 trụ cột lấy từ khảo sát."""
     occupation = escape(str(user.get("occupation") or "Chưa cập nhật"))
     main_goal = escape(str(user.get("main_goal") or "Chưa cập nhật"))
     health_label = HEALTH_OPTIONS.get(user.get("health_status") or "", "Chưa cập nhật")
@@ -392,11 +547,31 @@ def render_personal_summary(user: dict) -> None:
     chips = "".join(f'<span class="interest-chip">{escape(str(i))}</span>' for i in interests) or \
         '<span class="muted-small">Chưa chọn sở thích</span>'
     health_html = escape(health_label) + (f'<div class="muted-small">{escape(health_note)}</div>' if health_note else "")
+
+    priorities = user.get("pillar_priorities") or []
+    prio_html = ""
+    if priorities:
+        badge_map = {"focus": ("🔥 Trọng tâm", "#fff1eb", "#c04b1d"), "develop": ("🌱 Phát triển", "#eefaf5", "#14795f"), "maintain": ("🛡️ Duy trì", "#f2f3f8", "#5b627a")}
+        p_badges = []
+        for p in priorities:
+            lbl, bg, fg = badge_map.get(p.get("priority_group", "develop"), ("🌱 Phát triển", "#eefaf5", "#14795f"))
+            p_badges.append(
+                f'<span style="display:inline-flex;align-items:center;gap:5px;padding:.3rem .68rem;'
+                f'border-radius:999px;background:{bg};color:{fg};font-size:.76rem;font-weight:750">'
+                f'{escape(str(p.get("pillar_name", "")))}: {lbl} ({p.get("score", 6)}/10)</span>'
+            )
+        prio_html = (
+            f'<div class="profile-item profile-wide"><div class="profile-label">Thứ tự ưu tiên 4 trụ cột (Life Audit)</div>'
+            f'<div class="interest-row">{"".join(p_badges)}</div></div>'
+        )
+
     st.markdown(
         f'<div class="profile-grid">'
-        f'<div class="profile-item"><div class="profile-label">Nghề nghiệp</div><div class="profile-value">{occupation}</div></div>'
+        f'<div class="profile-item"><div class="profile-label">Nghề nghiệp & Quỹ giờ rảnh</div>'
+        f'<div class="profile-value">{occupation} · {user.get("free_hours_per_day", 3.0)}h/ngày</div></div>'
         f'<div class="profile-item"><div class="profile-label">Sức khỏe</div><div class="profile-value">{health_html}</div></div>'
-        f'<div class="profile-item profile-wide"><div class="profile-label">Mục tiêu lớn nhất</div><div class="profile-value">{main_goal}</div></div>'
+        f'{prio_html}'
+        f'<div class="profile-item profile-wide"><div class="profile-label">Định hướng trọng tâm</div><div class="profile-value">{main_goal}</div></div>'
         f'<div class="profile-item profile-wide"><div class="profile-label">Sở thích</div><div class="interest-row">{chips}</div></div>'
         f'</div>',
         unsafe_allow_html=True,

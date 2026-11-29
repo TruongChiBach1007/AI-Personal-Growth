@@ -32,8 +32,15 @@ if is_logged_in:
         unsafe_allow_html=True,
     )
     with st.container(border=True):
-        st.markdown("### Thông tin cá nhân")
-        st.caption("Lấy từ khảo sát ban đầu. Dùng để cá nhân hóa mục tiêu và kế hoạch của bạn.")
+        hdr_c1, hdr_c2 = st.columns([2.2, 1], vertical_alignment="center")
+        with hdr_c1:
+            st.markdown("### Thông tin cá nhân & Bản đồ ưu tiên 4 trụ cột")
+            st.caption("AI tự động phân bổ thời gian và cường độ kế hoạch dựa trên thứ tự ưu tiên Life Audit của bạn.")
+        with hdr_c2:
+            if st.button("🧭 Làm lại Trắc nghiệm Đầu vào & Ưu tiên", width="stretch"):
+                st.session_state.force_retake_onboarding = True
+                st.session_state.onboarding_step = 0
+                st.switch_page("pages/Onboarding.py")
         render_personal_summary(user)
     st.markdown("<br>", unsafe_allow_html=True)
 else:
@@ -55,7 +62,7 @@ c1, c2, c3 = st.columns(3, gap="large")
 with c1:
     st.markdown('<div class="feature-card"><div class="feature-icon">◈</div><div class="feature-title">Life Audit</div><div class="feature-copy">Nhìn lại các trụ cột quan trọng, xác định lĩnh vực cần ưu tiên và tạo định hướng phát triển cân bằng.</div></div>', unsafe_allow_html=True)
 with c2:
-    st.markdown('<div class="feature-card"><div class="feature-icon">⌘</div><div class="feature-title">AI Planner</div><div class="feature-copy">Kết nối mục tiêu năm với kế hoạch tháng, tuần và những hành động cụ thể trong ngày.</div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="feature-card"><div class="feature-icon">⌘</div><div class="feature-title">AI Expert & Notebook</div><div class="feature-copy">Trò chuyện cùng chuyên gia của từng trụ cột, đính kèm PDF/YouTube để phân tích và lập kế hoạch cá nhân hóa.</div></div>', unsafe_allow_html=True)
 with c3:
     st.markdown('<div class="feature-card"><div class="feature-icon">◉</div><div class="feature-title">Evidence & Growth</div><div class="feature-copy">Theo dõi tiến độ, tải minh chứng và quan sát sự nhất quán qua từng ngày.</div></div>', unsafe_allow_html=True)
 

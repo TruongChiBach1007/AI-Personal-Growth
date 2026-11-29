@@ -23,8 +23,9 @@ class APIClient:
         headers = {}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        timeout = kwargs.pop("timeout", 75)
         try:
-            res = requests.request(method, f"{self.base_url}{path}", headers=headers, timeout=30, **kwargs)
+            res = requests.request(method, f"{self.base_url}{path}", headers=headers, timeout=timeout, **kwargs)
         except requests.RequestException as exc:
             raise Exception(f"Không kết nối được máy chủ tại {self.base_url}. Hãy chạy uvicorn app.main:app --port 8000.") from exc
         try:
@@ -126,6 +127,21 @@ class APIClient:
                 "summary": "Mục tiêu trọng tâm giai đoạn này là cải thiện sức khỏe và giữ vững đà phát triển sự nghiệp."
             }
         return {"pillars": self.get_pillars(), "summary": ""}
+
+    def get_latest_life_audit(self) -> Dict[str, Any]:
+        if self.use_mock:
+            return {
+                "has_completed_audit": True,
+                "free_hours_per_day": 3.0,
+                "daily_limit_minutes": 180,
+                "pillar_budgets": [
+                    {"pillar_id": 1, "pillar_code": "health", "pillar_name": "Sức khỏe", "score": 7, "priority_group": "focus", "current_state": "Đang vận động cơ bản", "gap": "Giảm mỡ, tăng cơ săn chắc", "share_percent": 45.0, "recommended_daily_minutes": 80},
+                    {"pillar_id": 4, "pillar_code": "intellect", "pillar_name": "Phát triển bản thân", "score": 6, "priority_group": "develop", "current_state": "Vẫn học đều nhưng dễ mất tập trung", "gap": "Đạt Học bổng KKHT", "share_percent": 30.0, "recommended_daily_minutes": 55},
+                    {"pillar_id": 2, "pillar_code": "finance", "pillar_name": "Sự nghiệp & Tài chính", "score": 6, "priority_group": "maintain", "current_state": "Đang đi học", "gap": "Hoàn thiện dự án thực tế", "share_percent": 13.0, "recommended_daily_minutes": 23},
+                    {"pillar_id": 3, "pillar_code": "family", "pillar_name": "Mối quan hệ", "score": 8, "priority_group": "maintain", "current_state": "Gia đình êm ấm", "gap": "Gọi điện hỏi thăm đều đặn", "share_percent": 12.0, "recommended_daily_minutes": 22},
+                ],
+            }
+        return self._request("GET", "/audit/latest") or {}
 
     def save_life_audit(self, audit_payload: Dict[str, Any]) -> Dict[str, Any]:
         if self.use_mock:
@@ -229,10 +245,11 @@ class APIClient:
         
         trees = self._request("GET", "/goals/tree") or []
         today = date.today().isoformat()
-        out = {"day_tasks": [], "week_tasks": [], "month_tasks": [], "year_goals": []}
-        bucket = {"year": "year_goals", "month": "month_tasks", "week": "week_tasks"}
+        out = {"day_tasks": [], "week_tasks": [], "month_tasks": [], "year_goals": [], "raw_trees": trees}
+        bucket = {"year": "year_goals", "sprint": "year_goals", "month": "month_tasks", "week": "week_tasks"}
 
-        def walk(node: Dict[str, Any]) -> None:
+        def walk(node: Dict[str, Any], root_title: str = "") -> None:
+            cur_root = root_title or node.get("title", "")
             key = bucket.get(node.get("level"))
             if key:
                 out[key].append({
@@ -246,9 +263,12 @@ class APIClient:
                         "id": t["id"],
                         "title": t["title"],
                         "completed": t.get("status") == "completed",
+                        "target_value": float(t.get("target_value") or 1.0),
+                        "estimated_minutes": int(t.get("estimated_minutes") or 45),
+                        "goal_parent": cur_root,
                     })
             for child in node.get("children", []):
-                walk(child)
+                walk(child, cur_root)
 
         for tree in trees:
             walk(tree)
@@ -273,31 +293,49 @@ class APIClient:
         if self.use_mock:
             return {"goal_id": goal_id, "is_locked": True, "version": 1, "message": "Đã khóa (giả lập)."}
         return self._request("POST", f"/goals/{goal_id}/lock")
-    # --- EVIDENCE UPLOAD ---
-    def upload_evidence(self, task_id: int, file) -> Dict[str, Any]:
-        """Tải ảnh minh chứng thực thi nhiệm vụ lên hệ thống."""
+    # --- EVIDENCE UPLOAD (Ảnh AI Vision, Link kết quả hoặc Nhật ký thu hoạch) ---
+    def upload_evidence(
+        self,
+        task_id: int,
+        file=None,
+        evidence_type: str = "image",
+        text_or_url: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Nộp minh chứng thực thi nhiệm vụ (Ảnh chụp, Tài liệu, Link hoặc Ghi chú thu hoạch)."""
         if self.use_mock:
             return {
                 "evidence_id": 9001,
-                "status": "success",
-                "message": f"Đã nhận minh chứng cho nhiệm vụ #{task_id}!",
-                "ai_extracted": "Ảnh hợp lệ (Ví dụ: Đã xác minh hoàn thành)",
-                "confidence": 0.95
+                "status": "accepted",
+                "message": f"Đã xác thực minh chứng cho nhiệm vụ #{task_id}!",
+                "ai_extracted": {"summary": text_or_url or "Ảnh minh chứng hợp lệ"},
+                "reasoning": "Nội dung minh chứng khớp rõ ràng với yêu cầu nhiệm vụ.",
+                "confidence": 0.95,
             }
-        files = {"file": (file.name, file.getvalue(), file.type)}
+        form_data: Dict[str, Any] = {"task_id": task_id, "evidence_type": evidence_type}
+        if text_or_url:
+            form_data["text_or_url"] = text_or_url
+        files = {"file": (file.name, file.getvalue(), file.type)} if file is not None else None
         data = self._request(
-            "POST", "/evidence/upload",
-            data={"task_id": task_id, "evidence_type": "image"},
+            "POST",
+            "/evidence/upload",
+            data=form_data,
             files=files,
         )
         status = data.get("status", "pending")
         return {
             "evidence_id": data.get("evidence_id"),
             "status": status,
-            "message": f"Đã nhận minh chứng · trạng thái: {status}",
+            "message": f"Đã kiểm tra minh chứng · trạng thái: {status}",
             "ai_extracted": data.get("extracted_data"),
+            "reasoning": data.get("reasoning", ""),
             "confidence": data.get("ai_confidence", 0.0),
-        }    
+        }
+
+    def delete_goal(self, goal_id: int) -> Dict[str, Any]:
+        """Xóa một mục tiêu cùng các mục tiêu con và nhiệm vụ ngày (DELETE /goals/{id})."""
+        if self.use_mock:
+            return {"deleted_goal_id": goal_id}
+        return self._request("DELETE", f"/goals/{goal_id}")    
     # --- COMPLETE TASK ---
     def complete_task(self, task_id: int, target_value: float = 1.0) -> Dict[str, Any]:
         """Đánh dấu một nhiệm vụ đã hoàn thành (POST /tasks/{id}/progress)."""
@@ -438,3 +476,349 @@ class APIClient:
                 "engine": "mock",
             }
         return self._request("POST", "/planner/weekly-review-ai", json=metrics)
+
+    # --- AI PILLAR EXPERT & NOTEBOOKLM SOURCES ---
+    def _ensure_mock_expert_store(self) -> None:
+        if not hasattr(self, "_mock_sources"):
+            self._mock_sources: List[Dict[str, Any]] = []
+            self._mock_sessions: Dict[int, Dict[str, Any]] = {}
+            self._mock_next_id = 500
+
+    def get_expert_personas(self) -> List[Dict[str, Any]]:
+        """Lấy danh sách Chuyên gia AI tương ứng với 4 trụ cột + hồ sơ cá nhân hóa."""
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            base_snap = {
+                "full_name": "Người dùng mẫu",
+                "occupation": "Kỹ sư phần mềm / Sinh viên CNTT",
+                "main_goal": "Phát triển toàn diện 4 trụ cột",
+                "interests": ["Đọc sách", "Thể thao / Chạy bộ"],
+                "health_summary": "Khỏe mạnh, thể lực tốt",
+                "free_hours_per_day": 3.0,
+                "daily_limit_minutes": 180,
+                "rest_days_labels": ["Chủ nhật"],
+                "audit_score": 7,
+                "currently_overloaded_days": 0,
+            }
+            return [
+                {
+                    "pillar_id": 1,
+                    "pillar_code": "health",
+                    "pillar_name": "Sức khỏe",
+                    "pillar_description": "Rèn luyện thể chất, giấc ngủ và chế độ dinh dưỡng",
+                    "expert_title": "HLV Thể hình, Dinh dưỡng & Giấc ngủ Cá nhân",
+                    "expert_role_badge": "Pro PT & Holistic Health Coach",
+                    "icon": "🏋️",
+                    "accent_bg": "#eefaf5",
+                    "accent_color": "#14795f",
+                    "tagline": "Thiết kế lịch tập, dinh dưỡng và phục hồi sát với thể trạng và quỹ giờ bận rộn của bạn.",
+                    "starter_prompts": [
+                        "Tư vấn giúp mình lộ trình giảm mỡ tăng cơ bền vững phù hợp lịch rảnh",
+                        "Phân tích giáo án từ tài liệu / link YouTube đính kèm và cá nhân hóa cho mình",
+                        "Thiết lập thói quen vận động & ngủ sớm cho người hay ngồi máy tính nhiều",
+                    ],
+                    "quick_replies": [
+                        "Mình tập tại phòng Gym, mới tập lại, rảnh 45-60 phút/buổi",
+                        "Mình muốn tập tại nhà không cần dụng cụ, 30 phút/ngày",
+                        "Ưu tiên giảm mỡ + ngủ trước 23h, không có chấn thương",
+                    ],
+                    "active_sources_count": len([s for s in self._mock_sources if s["pillar_id"] == 1 and s["is_active"]]),
+                    "user_snapshot": base_snap,
+                },
+                {
+                    "pillar_id": 2,
+                    "pillar_code": "finance",
+                    "pillar_name": "Sự nghiệp & Tài chính",
+                    "pillar_description": "Phát triển công việc, kỹ năng chuyên môn và tài chính",
+                    "expert_title": "Cố vấn Chiến lược Sự nghiệp & Tài chính Cá nhân",
+                    "expert_role_badge": "Senior Career & Personal Finance Strategist",
+                    "icon": "💼",
+                    "accent_bg": "#fff7e8",
+                    "accent_color": "#9a6715",
+                    "tagline": "Hoạch định lộ trình thăng tiến nghề nghiệp, nâng cấp kỹ năng tạo thu nhập và quản trị dòng tiền.",
+                    "starter_prompts": [
+                        "Xây dựng lộ trình nâng cấp kỹ năng nghề nghiệp & Portfolio trong 90 ngày",
+                        "Lập kế hoạch tiết kiệm và quản lý tài chính cá nhân thực tế hàng tháng",
+                        "Biến nội dung tài liệu / video sự nghiệp đính kèm thành kế hoạch hành động",
+                    ],
+                    "quick_replies": [
+                        "Mình muốn hoàn thiện dự án thực tế & CV để ứng tuyển trong 3 tháng",
+                        "Mình có thể dành 60-90 phút Deep Work mỗi tối các ngày trong tuần",
+                    ],
+                    "active_sources_count": len([s for s in self._mock_sources if s["pillar_id"] == 2 and s["is_active"]]),
+                    "user_snapshot": base_snap,
+                },
+                {
+                    "pillar_id": 3,
+                    "pillar_code": "family",
+                    "pillar_name": "Mối quan hệ",
+                    "pillar_description": "Gia đình, bạn bè và mạng lưới kết nối xã hội",
+                    "expert_title": "Chuyên gia Tâm lý Giao tiếp & Cân bằng Cuộc sống",
+                    "expert_role_badge": "Relationship & Life Balance Coach",
+                    "icon": "🤝",
+                    "accent_bg": "#fdf0f5",
+                    "accent_color": "#a8386b",
+                    "tagline": "Nuôi dưỡng kết nối gia đình ấm áp, nâng cao chất lượng giao tiếp và giữ cân bằng cảm xúc.",
+                    "starter_prompts": [
+                        "Gợi ý thói quen gắn kết gia đình ấm áp khi lịch học/làm việc bận rộn",
+                        "Rèn luyện kỹ năng giao tiếp lắng nghe sâu và mở rộng kết nối chất lượng",
+                    ],
+                    "quick_replies": [
+                        "Mình muốn dành thời gian chất lượng không điện thoại mỗi tối / cuối tuần",
+                        "Duy trì gọi điện hỏi thăm & về thăm gia đình đều đặn hàng tuần",
+                    ],
+                    "active_sources_count": len([s for s in self._mock_sources if s["pillar_id"] == 3 and s["is_active"]]),
+                    "user_snapshot": base_snap,
+                },
+                {
+                    "pillar_id": 4,
+                    "pillar_code": "intellect",
+                    "pillar_name": "Phát triển bản thân",
+                    "pillar_description": "Đọc sách, học tập kỹ năng mới và sở thích cá nhân",
+                    "expert_title": "Chuyên gia Khoa học Học tập & Cố vấn Tri thức",
+                    "expert_role_badge": "Learning Scientist & Academic Mentor",
+                    "icon": "📚",
+                    "accent_bg": "#f0edff",
+                    "accent_color": "#5b42c8",
+                    "tagline": "Ứng dụng Active Recall, Spaced Repetition và Deep Work để biến sách vở thành năng lực thực sự.",
+                    "starter_prompts": [
+                        "Thiết kế lộ trình tự học kỹ năng mới / ngoại ngữ hiệu quả, không bỏ cuộc",
+                        "Chia nhỏ giáo trình PDF hoặc bài giảng YouTube thành lịch học hàng ngày",
+                    ],
+                    "quick_replies": [
+                        "Mình đọc được 25-40 trang sách/ngày và muốn ghi nhớ sâu để áp dụng",
+                        "Kết hợp 50% học lý thuyết và 50% làm bài tập / thực hành thực tế",
+                    ],
+                    "active_sources_count": len([s for s in self._mock_sources if s["pillar_id"] == 4 and s["is_active"]]),
+                    "user_snapshot": base_snap,
+                },
+            ]
+        return self._request("GET", "/expert/personas") or []
+
+    def get_knowledge_sources(self, pillar_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            if pillar_id is None:
+                return list(self._mock_sources)
+            return [s for s in self._mock_sources if s["pillar_id"] == pillar_id]
+        params = {"pillar_id": pillar_id} if pillar_id is not None else None
+        return self._request("GET", "/expert/sources", params=params) or []
+
+    def upload_knowledge_file(self, pillar_id: int, uploaded_file) -> Dict[str, Any]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            self._mock_next_id += 1
+            ext = (uploaded_file.name.rsplit(".", 1)[-1].lower() if "." in uploaded_file.name else "pdf")
+            src = {
+                "id": self._mock_next_id,
+                "pillar_id": pillar_id,
+                "source_type": ext if ext in {"pdf", "docx"} else "text",
+                "title": uploaded_file.name,
+                "source_url_or_name": uploaded_file.name,
+                "summary": f"Đã trích xuất nội dung trọng tâm từ tệp '{uploaded_file.name}' (Chế độ giả lập).",
+                "key_points": ["Nguyên lý cốt lõi từ tài liệu", "Tần suất khuyến nghị có thể tùy biến theo giờ rảnh"],
+                "word_count": 850,
+                "is_active": True,
+            }
+            self._mock_sources.insert(0, src)
+            return src
+        files = {"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type or "application/octet-stream")}
+        return self._request("POST", "/expert/sources/upload", data={"pillar_id": pillar_id}, files=files)
+
+    def add_knowledge_link(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            self._mock_next_id += 1
+            url_str = payload.get("url_or_title", "Tài liệu tham khảo")
+            stype = "youtube" if ("youtube" in url_str.lower() or "youtu.be" in url_str.lower()) else payload.get("source_type", "web")
+            src = {
+                "id": self._mock_next_id,
+                "pillar_id": payload["pillar_id"],
+                "source_type": stype,
+                "title": f"{'Video YouTube' if stype == 'youtube' else 'Nguồn tham khảo'}: {url_str[:65]}",
+                "source_url_or_name": url_str,
+                "summary": "Tài liệu cung cấp phương pháp thực hành bài bản, có thể điều chỉnh cường độ cho lịch cá nhân 3 giờ/ngày.",
+                "key_points": ["Chia lộ trình theo từng giai đoạn tăng dần", "Ưu tiên tính đều đặn hơn cường độ quá sức"],
+                "word_count": 1240,
+                "is_active": True,
+            }
+            self._mock_sources.insert(0, src)
+            return src
+        return self._request("POST", "/expert/sources/link", json=payload)
+
+    def toggle_knowledge_source(self, source_id: int, is_active: bool) -> Dict[str, Any]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            for s in self._mock_sources:
+                if s["id"] == source_id:
+                    s["is_active"] = is_active
+                    return s
+            return {"id": source_id, "is_active": is_active}
+        return self._request("PATCH", f"/expert/sources/{source_id}/toggle", json={"is_active": is_active})
+
+    def delete_knowledge_source(self, source_id: int) -> Dict[str, Any]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            self._mock_sources = [s for s in self._mock_sources if s["id"] != source_id]
+            return {"deleted_id": source_id}
+        return self._request("DELETE", f"/expert/sources/{source_id}")
+
+    def get_expert_sessions(self, pillar_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            vals = list(self._mock_sessions.values())
+            if pillar_id is not None:
+                vals = [v for v in vals if v["pillar_id"] == pillar_id]
+            return [{"id": v["session_id"], "pillar_id": v["pillar_id"], "title": v["title"], "has_draft": bool(v.get("latest_draft"))} for v in reversed(vals)]
+        params = {"pillar_id": pillar_id} if pillar_id is not None else None
+        return self._request("GET", "/expert/sessions", params=params) or []
+
+    def create_expert_session(self, pillar_id: int, title: Optional[str] = None) -> Dict[str, Any]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            self._mock_next_id += 1
+            sid = self._mock_next_id
+            personas = {p["pillar_id"]: p for p in self.get_expert_personas()}
+            p_info = personas.get(pillar_id, {"expert_title": "Chuyên gia Cố vấn AI", "pillar_name": "Trụ cột", "icon": "✨", "starter_prompts": []})
+            welcome = (
+                f"Chào bạn! Mình là **{p_info['expert_title']}** {p_info['icon']}.\n\n"
+                f"Mình đã nắm quỹ giờ rảnh **3.0 giờ/ngày** (nghỉ Chủ nhật) từ hồ sơ của bạn. "
+                f"Hãy chia sẻ mục tiêu bạn muốn đạt được (hoặc đính kèm link YouTube / PDF bên trái), "
+                f"mình sẽ hỏi nhanh vài điểm quan trọng để cá nhân hóa lộ trình chi tiết cho bạn nhé!"
+            )
+            sess = {
+                "session_id": sid,
+                "pillar_id": pillar_id,
+                "title": title or f"Tư vấn {p_info['pillar_name']}",
+                "extracted_context": {},
+                "latest_draft": None,
+                "capacity_warning": None,
+                "messages": [{
+                    "id": 1,
+                    "role": "assistant",
+                    "content": welcome,
+                    "citations": [],
+                    "follow_up_questions": [],
+                    "quick_replies": p_info.get("starter_prompts", [])[:3],
+                    "readiness_score": 15,
+                    "discovery_stage": "discovering",
+                }],
+            }
+            self._mock_sessions[sid] = sess
+            return sess
+        body: Dict[str, Any] = {"pillar_id": pillar_id}
+        if title:
+            body["title"] = title
+        return self._request("POST", "/expert/sessions", json=body)
+
+    def get_expert_session_detail(self, session_id: int) -> Dict[str, Any]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            return self._mock_sessions.get(session_id) or self.create_expert_session(1)
+        return self._request("GET", f"/expert/sessions/{session_id}")
+
+    def delete_expert_session(self, session_id: int) -> Dict[str, Any]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            self._mock_sessions.pop(session_id, None)
+            return {"deleted_session_id": session_id}
+        return self._request("DELETE", f"/expert/sessions/{session_id}")
+
+    def send_expert_chat(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        if self.use_mock:
+            self._ensure_mock_expert_store()
+            sid = payload.get("session_id")
+            pillar_id = payload["pillar_id"]
+            sess = self._mock_sessions.get(sid) if sid else None
+            if not sess:
+                sess = self.create_expert_session(pillar_id)
+                sid = sess["session_id"]
+            msg_text = payload.get("message", "")
+            sess["messages"].append({"id": len(sess["messages"]) + 1, "role": "user", "content": msg_text, "citations": []})
+            user_turns = len([m for m in sess["messages"] if m["role"] == "user"])
+            active_srcs = [s for s in self._mock_sources if s["pillar_id"] == pillar_id and s["is_active"]]
+            citations = [{"source_title": active_srcs[0]["title"], "locator": "Mục 1 · Nguyên lý chính", "snippet": active_srcs[0]["summary"]}] if active_srcs else []
+
+            if not payload.get("force_generate_plan") and user_turns < 2:
+                sess["extracted_context"]["Mục tiêu trọng tâm"] = msg_text[:90]
+                reply = (
+                    "Rất rõ ràng! Để mình thiết kế lịch trình cá nhân hóa vừa khít với nhịp sinh hoạt của bạn, "
+                    "bạn cho mình biết thêm nhanh **2 thông tin** này nhé:\n\n"
+                    "1. **Điểm xuất phát & môi trường thực hiện** hiện tại của bạn như thế nào?\n"
+                    "2. **Số buổi mỗi tuần & khung giờ trong ngày** bạn thấy thoải mái nhất để duy trì lâu dài?"
+                )
+                ai_msg = {
+                    "id": len(sess["messages"]) + 1,
+                    "role": "assistant",
+                    "content": reply,
+                    "citations": citations,
+                    "follow_up_questions": ["Điểm xuất phát hiện tại?", "Số buổi/tuần thuận tiện nhất?"],
+                    "quick_replies": ["Mình ở mức cơ bản, dành được 4 buổi/tuần (45 phút/buổi)", "Mình muốn duy trì đều đặn 5 buổi/tuần vào buổi tối"],
+                    "readiness_score": 55,
+                    "discovery_stage": "discovering",
+                }
+                sess["messages"].append(ai_msg)
+                return {
+                    "session_id": sid,
+                    "pillar_id": pillar_id,
+                    "engine_used": "mock_expert",
+                    "message": ai_msg,
+                    "extracted_context": sess["extracted_context"],
+                    "proposed_plan": sess.get("latest_draft"),
+                    "capacity_warning": sess.get("capacity_warning"),
+                }
+
+            sess["extracted_context"]["Lịch trình & Cam kết"] = msg_text[:90]
+            goal_title = sess["extracted_context"].get("Mục tiêu trọng tâm", msg_text)[:100]
+            draft = {
+                "goal_type": "habit",
+                "suggested_title": goal_title,
+                "target_value": 48.0,
+                "unit": "buổi",
+                "frequency_per_week": 4,
+                "is_hard_habit": bool(payload.get("is_hard_habit", True)),
+                "daily_throughput_limit": payload.get("daily_throughput_limit"),
+                "needs_clarification": False,
+                "clarifying_questions": [],
+                "assumptions": [
+                    "Cá nhân hóa cho quỹ rảnh 3.0 giờ/ngày, giữ trọn ngày nghỉ Chủ nhật.",
+                    *(["Đã tích hợp nội dung từ nguồn tài liệu đính kèm."] if active_srcs else ["Áp dụng lộ trình tăng tiến chuẩn chuyên gia."]),
+                ],
+                "uncertainties": ["Tuần đầu tiên nên tập trung làm quen nhịp độ trước khi tăng tải."],
+                "milestones": [
+                    {"title": "Giai đoạn 1: Khởi động & chuẩn hóa thói quen", "order_index": 1, "estimated_hours": 6.0, "depends_on_order": None, "deadline_offset_days": 14},
+                    {"title": "Giai đoạn 2: Tăng tốc & đo lường tiến bộ", "order_index": 2, "estimated_hours": 12.0, "depends_on_order": 1, "deadline_offset_days": 45},
+                ],
+                "monthly_targets": [{"month": 1, "target": 16.0, "unit": "buổi"}],
+                "weekly_targets": [{"week": 1, "target": 4.0, "unit": "buổi"}],
+                "daily_sample_tasks": [{"day_offset": 0, "title": f"Thực hiện phiên tiêu chuẩn: {goal_title[:55]}", "estimated_minutes": 45, "is_hard_habit": True}],
+            }
+            cap = {"is_overloaded": False, "free_hours_per_day": 3.0, "daily_limit_minutes": 180, "overloaded_days_count": 0, "recommendations": []}
+            sess["latest_draft"] = draft
+            sess["capacity_warning"] = cap
+            ai_msg = {
+                "id": len(sess["messages"]) + 1,
+                "role": "assistant",
+                "content": (
+                    "🎯 **Mình đã tổng hợp xong Kế hoạch Cá nhân hóa cho bạn!**\n\n"
+                    "- **Tần suất đề xuất:** 4 buổi/tuần (45 phút/buổi), bảo toàn ngày nghỉ Chủ nhật.\n"
+                    "- **Kỷ luật thực thi:** Ghim ưu tiên đầu ngày để không bị công việc phát sinh lấn át.\n\n"
+                    "👉 Mời bạn kiểm tra khung **Duyệt & Lưu Kế hoạch Cá nhân hóa** ngay bên dưới để xác nhận đưa vào lịch nhé!"
+                ),
+                "citations": citations,
+                "follow_up_questions": [],
+                "quick_replies": ["Giảm xuống 3 buổi/tuần cho nhẹ nhàng hơn", "Tăng lên 5 buổi/tuần"],
+                "readiness_score": 95,
+                "discovery_stage": "plan_generated",
+            }
+            sess["messages"].append(ai_msg)
+            return {
+                "session_id": sid,
+                "pillar_id": pillar_id,
+                "engine_used": "mock_expert",
+                "message": ai_msg,
+                "extracted_context": sess["extracted_context"],
+                "proposed_plan": draft,
+                "capacity_warning": cap,
+            }
+        return self._request("POST", "/expert/chat", json=payload)

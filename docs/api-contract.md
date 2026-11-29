@@ -51,3 +51,9 @@
 ### 1.4. Tự tạo thêm Catalog riêng (`POST /pillars`)
 - 4 trụ cột chỉ đóng vai trò là 4 Catalog gợi ý ban đầu. Người dùng có thể gọi `POST /pillars` (`code`, `name`, `description`) để tạo thêm bất kỳ danh mục nào phù hợp với bản thân.
 ### 1.5. Khảo sát cá nhân hóa sau khi tạo tài khoản (POST /auth/onboarding)
+
+### 1.6. Chuyên gia AI 4 Trụ cột & Kho tài liệu NotebookLM (`/expert/*`)
+- **`GET /expert/personas`**: Lấy thông tin Chuyên gia AI tương ứng với từng Trụ cột (PT Sức khỏe, Cố vấn Tài chính & Sự nghiệp, Chuyên gia Học tập, Coach Giao tiếp & Gia đình...) kèm tóm tắt hồ sơ cá nhân hóa của người dùng.
+- **`POST /expert/sources/upload` & `POST /expert/sources/link`**: Tải file (`PDF`, `DOCX`, `TXT`, `MD`) hoặc gắn `Link YouTube` / `Link Web` vào Notebook của từng trụ cột -> tự động trích xuất văn bản, chia đoạn kèm mốc trang/thời gian và sinh bản tóm tắt `summary` + `key_points`.
+- **`PATCH /expert/sources/{id}/toggle` & `DELETE /expert/sources/{id}`**: Bật/tắt nguồn tài liệu được đưa vào phiên tư vấn hoặc xóa nguồn.
+- **`POST /expert/sessions` & `POST /expert/chat`**: Boxchat hội thoại nhiều lượt để Chuyên gia AI đặt câu hỏi khai thác thông tin, tư vấn chuyên sâu (có trích dẫn `citations` nếu dùng nguồn ngoài) và tổng hợp thành `AIPlanDraftSchema` (`proposed_plan`) khớp với quỹ thời gian rảnh thực tế của người dùng.

@@ -17,6 +17,7 @@ from app.schemas import (
 from app.services.planner import (
     generate_ai_plan_draft,
     decompose_goal_python,
+    decompose_confirmed_draft_to_db,
     generate_weekly_review_commentary,
     adapt_goal_for_heavy_item,
     inject_adhoc_project_with_rebalancing,
@@ -52,25 +53,17 @@ def confirm_and_save_plan(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
-    d = payload.confirmed_draft
-    create_req = GoalCreateRequest(
+    saved = decompose_confirmed_draft_to_db(
+        session=session,
+        user=current_user,
         pillar_id=payload.pillar_id,
-        title=d.suggested_title,
-        description="Mục tiêu được khởi tạo qua AI Planner | Giả định: " + "; ".join(d.assumptions),
-        goal_type=d.goal_type,
-        target_value=d.target_value,
-        unit=d.unit,
-        frequency_per_week=d.frequency_per_week,
-        is_hard_habit=d.is_hard_habit,
-        daily_throughput_limit=d.daily_throughput_limit,
         start_date=payload.start_date,
         deadline=payload.deadline,
         verification_level=payload.verification_level,
-        milestones=d.milestones
+        draft=payload.confirmed_draft,
     )
-    saved = decompose_goal_python(session, current_user, create_req)
     return APIResponse(data={
-        "message": "Đã lưu kế hoạch chính thức vào hệ thống.",
+        "message": "Đã lưu và phân rã kế hoạch cá nhân hóa từ Tháng → Tuần → Hành động từng ngày.",
         "plan_summary": saved
     })
 

@@ -255,4 +255,56 @@ CREATE TABLE reviews (
     INDEX idx_reviews_period_start (period_start)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 12. BẢNG KNOWLEDGE_SOURCES (Tài liệu ngoài kiểu NotebookLM gắn theo Trụ cột)
+DROP TABLE IF EXISTS knowledge_sources;
+CREATE TABLE knowledge_sources (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    pillar_id INT NOT NULL,
+    source_type VARCHAR(32) NOT NULL DEFAULT 'pdf',
+    title VARCHAR(300) NOT NULL,
+    source_url_or_name VARCHAR(500) NOT NULL DEFAULT '',
+    content_text MEDIUMTEXT NULL,
+    summary TEXT NULL,
+    key_points_json TEXT NULL,
+    chunks_json MEDIUMTEXT NULL,
+    word_count INT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_knowledge_sources_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_knowledge_sources_pillar FOREIGN KEY (pillar_id) REFERENCES pillars(id) ON DELETE CASCADE,
+    INDEX ix_knowledge_sources_user_pillar (user_id, pillar_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. BẢNG EXPERT_CHAT_SESSIONS (Phiên tư vấn Chuyên gia AI theo Trụ cột)
+DROP TABLE IF EXISTS expert_chat_sessions;
+CREATE TABLE expert_chat_sessions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    pillar_id INT NOT NULL,
+    title VARCHAR(255) NOT NULL DEFAULT 'Phiên tư vấn mới',
+    extracted_context_json TEXT NULL,
+    latest_draft_json MEDIUMTEXT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_expert_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_expert_sessions_pillar FOREIGN KEY (pillar_id) REFERENCES pillars(id) ON DELETE CASCADE,
+    INDEX ix_expert_chat_sessions_user_id (user_id),
+    INDEX ix_expert_chat_sessions_pillar_id (pillar_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. BẢNG EXPERT_CHAT_MESSAGES (Lịch sử tin nhắn Boxchat Tư vấn & Trích dẫn nguồn)
+DROP TABLE IF EXISTS expert_chat_messages;
+CREATE TABLE expert_chat_messages (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    session_id INT NOT NULL,
+    role VARCHAR(20) NOT NULL,
+    content MEDIUMTEXT NULL,
+    citations_json TEXT NULL,
+    follow_up_questions_json TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_expert_messages_session FOREIGN KEY (session_id) REFERENCES expert_chat_sessions(id) ON DELETE CASCADE,
+    INDEX ix_expert_chat_messages_session_id (session_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

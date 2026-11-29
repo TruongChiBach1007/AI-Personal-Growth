@@ -157,6 +157,37 @@ def list_goal_revisions(
         for r in revs
     ])
 
+
+@router.delete("/goals/{goal_id}", response_model=APIResponse)
+def delete_goal_tree(
+    goal_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Xóa mục tiêu (cùng toàn bộ mục tiêu con và nhiệm vụ ngày qua FK ON DELETE CASCADE)."""
+    from sqlalchemy import delete as sa_delete
+
+    goal = session.get(Goal, goal_id)
+    if not goal or goal.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy mục tiêu")
+
+    # Thu thập danh sách ID theo thứ tự từ lá lên gốc để xóa sạch không gây SAWarning khi bật FK CASCADE
+    ordered_ids: list[int] = []
+
+    def _collect_ids(gid: int) -> None:
+        child_ids = session.exec(select(Goal.id).where(Goal.user_id == current_user.id, Goal.parent_id == gid)).all()
+        for cid in child_ids:
+            if cid is not None:
+                _collect_ids(cid)
+        ordered_ids.append(gid)
+
+    _collect_ids(goal_id)
+    session.exec(sa_delete(Task).where(Task.goal_id.in_(ordered_ids)))
+    for gid in ordered_ids:
+        session.exec(sa_delete(Goal).where(Goal.id == gid, Goal.user_id == current_user.id))
+    session.commit()
+    return APIResponse(data={"deleted_goal_id": goal_id, "deleted_nodes_count": len(ordered_ids)})
+
 def _compute_weighted_day_progress(tasks: list[Task]) -> tuple[float, list[dict]]:
     """
     Tính tỷ trọng (weight_percent) của từng task trong To-do list ngày dựa trên thời lượng/độ ưu tiên
