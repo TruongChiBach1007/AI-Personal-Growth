@@ -1,5 +1,5 @@
 """
-Tiện ích Sao lưu (Backup) và Khôi phục (Restore) Database MySQL 8 (Ngày 10 - 11).
+Tiện ích Sao lưu (Backup) và Khôi phục (Restore) Database MySQL 8 / TiDB Cloud (Ngày 10 - 11, 20 - 21).
 Hỗ trợ tự động cả 3 trường hợp:
   1. `mysqldump` / `mysql` đã có sẵn trong PATH.
   2. Tự dò tìm `mysqldump.exe` / `mysql.exe` trong thư mục cài đặt MySQL trên Windows.
@@ -7,9 +7,9 @@ Hỗ trợ tự động cả 3 trường hợp:
 
 Cách dùng:
   - Tạo bản sao lưu:
-      python -m db.backup_restore backup --output db/backups/personal_os_day10_11.sql
+      python -m db.backup_restore backup --output db/backups/demo_final.sql
   - Khôi phục từ file backup:
-      python -m db.backup_restore restore --input db/backups/personal_os_day10_11.sql
+      python -m db.backup_restore restore --input db/backups/demo_final.sql
 """
 import argparse
 import glob
@@ -68,17 +68,34 @@ def build_mysqldump_cmd(
     use_docker: bool = False,
     container_name: str = DEFAULT_CONTAINER,
     binary_path: str = "mysqldump",
+    include_single_transaction: Optional[bool] = None,
 ) -> List[str]:
-    """Dựng câu lệnh mysqldump chuẩn utf8mb4, không khóa bảng (--single-transaction)."""
+    """Dựng câu lệnh mysqldump chuẩn utf8mb4, tương thích cả MySQL 8 local lẫn TiDB Cloud."""
+    is_tidb = "tidbcloud.com" in conn_info.get("host", "").lower()
+    use_single_tx = (
+        (not is_tidb)
+        if include_single_transaction is None
+        else include_single_transaction
+    )
+
     base_args = [
         binary_path,
         f"-u{conn_info['user']}",
-        "--single-transaction",
-        "--routines",
-        "--triggers",
-        "--default-character-set=utf8mb4",
-        "--no-tablespaces",
     ]
+    if use_single_tx:
+        base_args.append("--single-transaction")
+    else:
+        base_args.extend(["--skip-lock-tables", "--set-gtid-purged=OFF"])
+
+    base_args.extend(
+        [
+            "--routines",
+            "--triggers",
+            "--default-character-set=utf8mb4",
+            "--no-tablespaces",
+        ]
+    )
+
     if use_docker:
         cmd = ["docker", "exec", "-i"]
         if conn_info["password"]:
@@ -135,24 +152,35 @@ def backup_database(
 
     dump_bin = find_mysql_binary("mysqldump")
     use_docker = dump_bin is None
-    cmd = build_mysqldump_cmd(
-        conn,
-        use_docker=use_docker,
-        container_name=container_name,
-        binary_path=dump_bin or "mysqldump",
-    )
 
     env = os.environ.copy()
     if not use_docker and conn["password"]:
         env["MYSQL_PWD"] = conn["password"]
 
-    with open(output_path, "wb") as out_file:
-        proc = subprocess.run(cmd, stdout=out_file, stderr=subprocess.PIPE, env=env, check=False)
+    def _execute_dump(use_single_tx: Optional[bool]) -> subprocess.CompletedProcess:
+        cmd = build_mysqldump_cmd(
+            conn,
+            use_docker=use_docker,
+            container_name=container_name,
+            binary_path=dump_bin or "mysqldump",
+            include_single_transaction=use_single_tx,
+        )
+        with open(output_path, "wb") as out_file:
+            return subprocess.run(
+                cmd, stdout=out_file, stderr=subprocess.PIPE, env=env, check=False
+            )
+
+    proc = _execute_dump(None)
+    err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
+
+    # Fallback tự động nếu server/user không hỗ trợ SAVEPOINT của --single-transaction
+    if proc.returncode != 0 and "SAVEPOINT sp does not exist" in err_msg:
+        proc = _execute_dump(False)
+        err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
 
     if proc.returncode != 0:
         if os.path.exists(output_path) and os.path.getsize(output_path) == 0:
             os.remove(output_path)
-        err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"Lỗi khi chạy mysqldump: {err_msg}")
 
     return os.path.abspath(output_path)

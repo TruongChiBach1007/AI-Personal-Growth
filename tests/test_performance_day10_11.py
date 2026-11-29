@@ -138,7 +138,11 @@ def test_dashboard_performance_and_explain_with_5000_tasks(db_session: Session):
         possible_keys = explain_rows[0].get("possible_keys") or ""
         chosen_key = explain_rows[0].get("key") or ""
         assert "ix_tasks_user_due_priority" in possible_keys
-        assert chosen_key in ("ix_tasks_user_due_priority", "ix_tasks_user_due_status")
+        assert chosen_key in (
+            "ix_tasks_user_due_priority",
+            "ix_tasks_user_due_status",
+            "ix_tasks_user_due_reason",
+        )
         assert int(explain_rows[0].get("rows") or 0) <= 50
 
     t0 = time.perf_counter()

@@ -9,88 +9,210 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-from ui import page_heading, require_login, setup_page, status_pill
+from ui import require_login, setup_page
 
 setup_page()
-page_heading("OVERVIEW", "Dashboard cá nhân", "Một góc nhìn nhanh về những việc cần tập trung và tiến độ hôm nay.")
 
 if not require_login():
     st.stop()
 
+api = st.session_state.api_client
+
 try:
-    tasks = st.session_state.api_client.get_today_tasks()
+    tasks = api.get_today_tasks()
 except Exception as exc:
     st.error(f"Không thể tải danh sách nhiệm vụ: {exc}")
     st.stop()
 
-completed = sum(1 for task in tasks if task.get("status") == "completed")
-in_progress = sum(1 for task in tasks if task.get("status") == "in_progress")
-pending = max(0, len(tasks) - completed - in_progress)
-need_evidence = sum(1 for task in tasks if task.get("evidence_required"))
-completion_rate = completed / len(tasks) if tasks else 0
+ACCEPTED = "accepted"
+EVIDENCE_TYPES = ["png", "jpg", "jpeg", "webp"]
 
-username = (st.session_state.get("user") or {}).get("username", "bạn")
+
+def is_done(task: dict) -> bool:
+    return task.get("status") == "completed"
+
+
+# ---------- Style: bảng nổi tối giống ảnh tham chiếu ----------
 st.markdown(
-    f'<div class="hero-panel"><div class="hero-kicker">TODAY · YOUR PERSONAL SPACE</div>'
-    f'<div class="hero-title">Chào {escape(str(username))}, hôm nay bạn muốn tiến thêm bước nào?</div>'
-    f'<div class="hero-copy">Tập trung vào những hành động nhỏ nhưng có ý nghĩa. Tiến độ được tạo nên từ sự nhất quán.</div>'
-    f'<div class="hero-chip">{completed}/{len(tasks)} nhiệm vụ đã hoàn thành</div></div>',
+    """
+    <style>
+    /* Khung nổi */
+    [data-testid="stVerticalBlockBorderWrapper"]:has(.todo-panel) {
+        background: linear-gradient(180deg, #161a2c 0%, #12152a 100%) !important;
+        border: 1px solid rgba(255,255,255,.08) !important;
+        border-radius: 22px !important;
+        box-shadow: 0 24px 60px rgba(8, 9, 24, .45) !important;
+        padding: 0.4rem 0.6rem !important;
+    }
+    .todo-panel { display: none; }
+    .todo-heading {
+        color: #20243a; font: 800 1.6rem 'Manrope', sans-serif;
+        letter-spacing: -.035em; margin: 0 0 1rem 0;
+    }
+    .todo-th {
+        color: #8f95b2; font-size: .68rem; font-weight: 800;
+        text-transform: uppercase; letter-spacing: .12em;
+    }
+    /* Mỗi hàng là một thẻ */
+    [data-testid="stHorizontalBlock"]:has(.todo-row) {
+        background: rgba(255,255,255,.035);
+        border: 1px solid rgba(45, 212, 160, .28);
+        border-radius: 16px;
+        padding: .75rem .9rem;
+        margin: .45rem 0;
+        transition: transform .18s ease, background .18s ease;
+    }
+    [data-testid="stHorizontalBlock"]:has(.todo-row):hover {
+        transform: translateY(-2px);
+        background: rgba(255,255,255,.06);
+    }
+    .todo-row { display: none; }
+    .todo-title { color: #eef0fa; font-weight: 700; font-size: .95rem; line-height: 1.35; }
+    .todo-title.done { text-decoration: line-through; color: #8d93ad; }
+    .todo-sub { color: #8d93ad; font-size: .76rem; margin-top: .15rem; }
+    .todo-text { color: #c9cde0; font-size: .85rem; }
+    .todo-tag {
+        display: inline-flex; align-items: center; gap: .3rem;
+        padding: .22rem .6rem; border-radius: 8px; font-size: .72rem; font-weight: 700;
+        color: #d9dcec; background: rgba(255,255,255,.07);
+        margin-right: .4rem; white-space: nowrap;
+    }
+    .todo-tag.hard { color: #f5c96b; background: rgba(245,201,107,.14); }
+    .todo-minutes { color: #34d399; font-size: .74rem; font-weight: 700; margin-left: .3rem; }
+    .todo-state { color: #34d399; font-size: .8rem; font-weight: 800; white-space: nowrap; }
+    .todo-state.need { color: #f5c96b; }
+    .todo-circle {
+        width: 34px; height: 34px; border-radius: 50%; box-sizing: border-box;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: .95rem; font-weight: 800;
+    }
+    .todo-circle.done { background: #34d399; color: #0d1a14; border: 2px solid #34d399; }
+    /* Ô tròn trống: chỉ nút nằm trong cột có marker .todo-empty */
+    [data-testid="stColumn"]:has(.todo-empty) button {
+        width: 34px !important; min-width: 34px !important;
+        height: 34px !important; min-height: 34px !important;
+        padding: 0 !important; border-radius: 50% !important;
+        border: 2px solid #34d399 !important;
+        background: transparent !important; color: transparent !important;
+        box-shadow: none !important;
+    }
+    [data-testid="stColumn"]:has(.todo-empty) button:hover {
+        background: rgba(52, 211, 153, .15) !important;
+        transform: none !important;
+    }
+    .todo-empty { display: none; }
+    /* Hộp thoại không dùng nền tối */
+    </style>
+    """,
     unsafe_allow_html=True,
 )
 
-m1, m2, m3, m4 = st.columns(4, gap="medium")
-m1.metric("Tổng nhiệm vụ", len(tasks), help="Số nhiệm vụ được trả về cho hôm nay.")
-m2.metric("Đã hoàn thành", completed)
-m3.metric("Đang thực hiện", in_progress)
-m4.metric("Cần minh chứng", need_evidence)
 
-st.markdown('<div class="section-heading"><span class="section-dot"></span><h2 style="margin:0">Nhiệm vụ hôm nay</h2></div>', unsafe_allow_html=True)
-st.caption(f"{completion_rate:.0%} nhiệm vụ đã hoàn thành · {pending} việc đang chờ bắt đầu")
-st.progress(completion_rate)
+# ---------- Hộp thoại tải minh chứng ----------
+@st.dialog("Xác nhận hoàn thành")
+def evidence_dialog(task: dict) -> None:
+    task_id = task["id"]
+    st.markdown(f"**{escape(str(task.get('title', 'Nhiệm vụ')))}**")
+    st.caption("Tải ảnh minh chứng để AI xác nhận. Khi được chấp nhận, ô tròn sẽ chuyển thành dấu tích.")
 
-if not tasks:
-    with st.container(border=True):
-        st.markdown("### Hôm nay chưa có nhiệm vụ")
-        st.write("Khi có kế hoạch mới, các công việc cần thực hiện sẽ xuất hiện tại đây.")
-else:
-    for task in tasks:
-        with st.container(border=True):
-            col_status, col_details, col_action = st.columns([1.25, 4.5, 1.55], vertical_alignment="center")
-            with col_status:
-                st.markdown(status_pill(task.get("status", "pending")), unsafe_allow_html=True)
-            with col_details:
-                st.markdown(f'<div class="task-title">{escape(str(task.get("title", "Nhiệm vụ chưa đặt tên")))}</div>', unsafe_allow_html=True)
-                pillar = task.get("pillar", "Chưa phân loại")
-                parent = task.get("goal_parent", "Chưa liên kết mục tiêu")
-                minutes = task.get("estimated_minutes", 0)
-                st.markdown(f'<div class="task-meta">{escape(str(pillar))} &nbsp;·&nbsp; {escape(str(parent))} &nbsp;·&nbsp; {escape(str(minutes))} phút</div>', unsafe_allow_html=True)
-                if task.get("evidence_required"):
-                    st.caption("◎ Nhiệm vụ này yêu cầu minh chứng thực hiện.")
-            with col_action:
-                if task.get("status") != "completed":
-                    if st.button("Đánh dấu xong", key=f"complete_{task.get('id')}", use_container_width=True):
-                        api = st.session_state.api_client
-                        try:
-                            api.complete_task(task["id"], task.get("target_value", 1.0))
-                        except Exception as exc:
-                            st.error(f"Không thể cập nhật nhiệm vụ: {exc}")
-                        else:
-                            if api.use_mock:
-                                st.toast("Đã ghi nhận thao tác trên giao diện mẫu.")
-                            else:
-                                st.rerun()
+    file = st.file_uploader(
+        "Ảnh minh chứng",
+        type=EVIDENCE_TYPES,
+        key=f"ev_file_{task_id}",
+        help="Tối đa 10 MB. Ảnh rõ nét, thấy rõ nội dung hoàn thành sẽ được chấp nhận nhanh hơn.",
+    )
+
+    if st.button("Gửi minh chứng", type="primary", disabled=file is None,
+                 key=f"ev_send_{task_id}", use_container_width=True):
+        with st.spinner("AI đang xác nhận minh chứng…"):
+            try:
+                res = api.upload_evidence(task_id, file)
+            except Exception as exc:
+                st.error(f"Không gửi được minh chứng: {exc}")
+                return
+
+        if res.get("status") == ACCEPTED:
+            st.session_state["todo_flash"] = task.get("title", "Nhiệm vụ")
+            st.rerun()
+
+        st.warning("AI chưa chấp nhận minh chứng này.")
+        if res.get("message"):
+            st.caption(res["message"])
+        st.info("Hãy tải lại ảnh rõ nét hơn và thử lại.")
+
+    if not task.get("evidence_required"):
+        st.divider()
+        if st.button("Hoàn thành không cần minh chứng", key=f"no_ev_{task_id}", use_container_width=True):
+            try:
+                api.complete_task(task_id, task.get("target_value", 1.0))
+            except Exception as exc:
+                st.error(f"Không thể cập nhật nhiệm vụ: {exc}")
+                return
+            st.rerun()
+
+
+# ---------- Giao diện: chỉ tiêu đề + bảng ----------
+st.markdown('<div class="todo-heading">Nhiệm vụ hôm nay</div>', unsafe_allow_html=True)
+
+if flash := st.session_state.pop("todo_flash", None):
+    st.toast(f"Đã xác nhận: {flash}", icon="✅")
+
+with st.container(border=True):
+    st.markdown('<span class="todo-panel"></span>', unsafe_allow_html=True)
+
+    if not tasks:
+        st.markdown("#### Hôm nay chưa có nhiệm vụ")
+        st.caption("Khi có kế hoạch mới, các công việc cần thực hiện sẽ xuất hiện tại đây.")
+    else:
+        widths = [0.6, 4.4, 2.2, 1.0, 1.7]
+        h_done, h_task, h_pillar, h_time, h_state = st.columns(widths, vertical_alignment="center")
+        h_done.markdown('<div class="todo-th">Xong</div>', unsafe_allow_html=True)
+        h_task.markdown('<div class="todo-th">Nhiệm vụ</div>', unsafe_allow_html=True)
+        h_pillar.markdown('<div class="todo-th">Trụ cột</div>', unsafe_allow_html=True)
+        h_time.markdown('<div class="todo-th">Thời lượng</div>', unsafe_allow_html=True)
+        h_state.markdown('<div class="todo-th">Trạng thái</div>', unsafe_allow_html=True)
+
+        for task in tasks:
+            tid = task.get("id")
+            done = is_done(task)
+            col_done, col_task, col_pillar, col_time, col_state = st.columns(
+                widths, vertical_alignment="center"
+            )
+
+            with col_done:
+                st.markdown('<span class="todo-row"></span>', unsafe_allow_html=True)
+                if done:
+                    st.markdown('<div class="todo-circle done">✓</div>', unsafe_allow_html=True)
                 else:
-                    st.markdown('<span class="status-pill status-done">✓ Hoàn tất</span>', unsafe_allow_html=True)
+                    st.markdown('<span class="todo-empty"></span>', unsafe_allow_html=True)
+                    if st.button("○", key=f"circle_{tid}", help="Bấm để tải minh chứng"):
+                        evidence_dialog(task)
 
-st.markdown("<br>", unsafe_allow_html=True)
-left, right = st.columns(2, gap="large")
-with left:
-    with st.container(border=True):
-        st.markdown("### Tiếp tục với mục tiêu")
-        st.write("Kiểm tra sự kết nối giữa mục tiêu năm và hành động trong ngày.")
-        st.page_link("pages/Goal_Hierarchy.py", label="Mở phân rã mục tiêu", icon="➡️")
-with right:
-    with st.container(border=True):
-        st.markdown("### Nhìn lại sự nhất quán")
-        st.write("Quan sát tiến độ hoàn thành theo từng ngày trong tháng.")
-        st.page_link("pages/Month_Tracker.py", label="Xem theo dõi 30 ngày", icon="➡️")
+            with col_task:
+                title_cls = "todo-title done" if done else "todo-title"
+                hard = bool(task.get("is_hard_habit"))
+                title = escape(str(task.get("title", "Nhiệm vụ chưa đặt tên")))
+                goal = escape(str(task.get("goal_parent", "Chưa liên kết mục tiêu")))
+                tags = '<span class="todo-tag hard">📌 HARD HABIT</span>' if hard else ""
+                st.markdown(
+                    f'<div>{tags}</div>'
+                    f'<div class="{title_cls}">{title}</div>'
+                    f'<div class="todo-sub">{goal}</div>',
+                    unsafe_allow_html=True,
+                )
+
+            with col_pillar:
+                pillar = escape(str(task.get("pillar", "Chưa phân loại")))
+                st.markdown(f'<span class="todo-tag">{pillar}</span>', unsafe_allow_html=True)
+
+            with col_time:
+                minutes = escape(str(task.get("estimated_minutes", 0)))
+                st.markdown(f'<div class="todo-text">{minutes} phút</div>', unsafe_allow_html=True)
+
+            with col_state:
+                if done:
+                    st.markdown('<span class="todo-state">AI ✓</span>', unsafe_allow_html=True)
+                elif task.get("evidence_required"):
+                    st.markdown('<span class="todo-state need">◎ Cần minh chứng</span>', unsafe_allow_html=True)
+                else:
+                    st.markdown('<span class="todo-text">Chưa bắt đầu</span>', unsafe_allow_html=True)
