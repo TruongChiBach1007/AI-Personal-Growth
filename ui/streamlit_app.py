@@ -1,89 +1,268 @@
-import streamlit as st
-
 from html import escape
 
-from ui import first_name, render_personal_summary, setup_page
+import streamlit as st
+
+from ui import (
+    render_greeting_streak_header,
+    render_personal_summary,
+    render_roadmap_card,
+    setup_page,
+)
 
 st.set_page_config(
-    page_title="AI Personal OS · Không gian phát triển cá nhân",
-    page_icon="🌱",
+    page_title="AI Personal OS · Trang chủ",
+    page_icon="🏡",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 setup_page()
 
+api = st.session_state.api_client
 user = st.session_state.get("user") or {}
 is_logged_in = bool(st.session_state.get("logged_in", False) and user)
 
+tasks = []
+goals_data = {}
+tracker_data = {}
 if is_logged_in:
-    occupation = (user.get("occupation") or "").strip()
-    main_goal = (user.get("main_goal") or "").strip()
-    goal_preview = main_goal if len(main_goal) <= 160 else main_goal[:157].rstrip() + "..."
-    chip_html = f'<div class="hero-chip">✦ {escape(occupation)}</div>' if occupation else ""
-    st.markdown(
-        f'<div class="eyebrow">TỔNG QUAN</div>'
-        f'<div class="hero-panel">'
-        f'<div class="hero-kicker">Welcome back</div>'
-        f'<div class="hero-title">Welcome, {escape(first_name(user))}</div>'
-        f'<div class="hero-copy">{escape(goal_preview) if goal_preview else "Hãy cùng biến mục tiêu lớn thành tiến bộ mỗi ngày."}</div>'
-        f'{chip_html}'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
+    try:
+        tasks = api.get_today_tasks() or []
+    except Exception:
+        tasks = []
+    try:
+        goals_data = api.get_goal_hierarchy_data() or {}
+    except Exception:
+        goals_data = {}
+    try:
+        tracker_data = api.get_monthly_tracker_data() or {}
+    except Exception:
+        tracker_data = {}
+
+# 1. Header lời chào + chuỗi điểm danh 7 ngày
+render_greeting_streak_header(user if is_logged_in else None, tasks, tracker_data)
+
+# 2. Dải 7 thẻ pastel dán washi-tape ("Hôm nay làm gì?")
+st.markdown(
+    """
+    <div class="nb-section-row">
+        <div class="nb-section-title">Hôm nay làm gì?</div>
+        <div class="nb-section-sub">— Mỗi ngày một chút, đều đặn là được.</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+FEATURE_CARDS = [
+    {
+        "badge": f"{len(tasks)} VIỆC" if is_logged_in else "HÔM NAY",
+        "title": "Nhiệm vụ",
+        "desc": "Hoàn thành từng việc nhỏ, tích xanh mỗi ngày",
+        "cls": "washi-blue",
+        "tape": "#9ec2eb",
+        "icon": "📝",
+        "page": "pages/Dashboard.py",
+        "label": "Mở nhiệm vụ",
+    },
+    {
+        "badge": "4 CẤP ĐỘ",
+        "title": "Mục tiêu",
+        "desc": "Chia tầm nhìn năm thành từng bước tuần",
+        "cls": "washi-purple",
+        "tape": "#c5a2ed",
+        "icon": "🎯",
+        "page": "pages/Goal_Hierarchy.py",
+        "label": "Xem mục tiêu",
+    },
+    {
+        "badge": "4 TRỤ CỘT",
+        "title": "AI Chuyên gia",
+        "desc": "Hỏi đáp cùng cố vấn, lập kế hoạch riêng",
+        "cls": "washi-peach",
+        "tape": "#f2b680",
+        "icon": "🧠",
+        "page": "pages/AI_Planner.py",
+        "label": "Mở AI Planner",
+    },
+    {
+        "badge": "AI DUYỆT",
+        "title": "Minh chứng",
+        "desc": "Tải ảnh hoàn thành để AI xác nhận ngay",
+        "cls": "washi-mint",
+        "tape": "#85cba4",
+        "icon": "📷",
+        "page": "pages/Evidence.py",
+        "label": "Gửi minh chứng",
+    },
+    {
+        "badge": "30 NGÀY",
+        "title": "Chuỗi tiến độ",
+        "desc": "Quan sát nhịp độ đều đặn xuyên suốt tháng",
+        "cls": "washi-pink",
+        "tape": "#ea99ba",
+        "icon": "🗓️",
+        "page": "pages/Month_Tracker.py",
+        "label": "Xem lịch 30 ngày",
+    },
+    {
+        "badge": "CÂN BẰNG",
+        "title": "Life Audit",
+        "desc": "Chấm điểm 4 trụ cột và ưu tiên thời gian",
+        "cls": "washi-cream",
+        "tape": "#d9c27d",
+        "icon": "🧭",
+        "page": "pages/Life_Audit.py",
+        "label": "Đánh giá ngay",
+    },
+    {
+        "badge": "HÀNG TUẦN",
+        "title": "Tổng kết",
+        "desc": "Nhìn lại tuần qua và tinh chỉnh lộ trình",
+        "cls": "washi-sky",
+        "tape": "#9bbbe8",
+        "icon": "🗺️",
+        "page": "pages/Weekly_Review.py",
+        "label": "Xem tổng kết",
+    },
+]
+
+card_cols = st.columns(7, gap="small")
+for col, card in zip(card_cols, FEATURE_CARDS):
+    with col:
+        st.markdown(
+            f"""
+            <div class="washi-card {card['cls']}">
+                <div class="washi-tape" style="background:{card['tape']}"></div>
+                <div>
+                    <div class="washi-pill">{escape(card['badge'])}</div>
+                    <div class="washi-title">{escape(card['title'])}</div>
+                    <div class="washi-desc">{escape(card['desc'])}</div>
+                </div>
+                <div class="washi-art">
+                    <span style="font-size:2.35rem;filter:drop-shadow(0 4px 6px rgba(43,35,24,0.12))">{card['icon']}</span>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.page_link(card["page"], label=card["label"], use_container_width=True)
+
+st.markdown("<div style='height:0.65rem'></div>", unsafe_allow_html=True)
+
+# 3. Hai khối chính bên dưới: Kế hoạch hôm nay (trái) & Lộ trình (phải)
+left_col, right_col = st.columns([1.68, 1], gap="large")
+
+with left_col:
     with st.container(border=True):
+        st.markdown('<span class="sand-panel-marker"></span><div class="sand-tape"></div>', unsafe_allow_html=True)
+        done_count = sum(1 for t in tasks if t.get("status") == "completed")
+        total_count = len(tasks)
+        st.markdown(
+            f"""
+            <div class="sand-header">
+                <div class="sand-title">📋 Kế hoạch hôm nay.</div>
+                <div class="sand-ring">
+                    <span class="sand-ring-val">{done_count}/{total_count}</span>
+                    <span class="sand-ring-lbl">việc</span>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        if not is_logged_in:
+            st.markdown(
+                """
+                <div class="plan-row active">
+                    <div class="plan-row-left">
+                        <div class="plan-icon">🔑</div>
+                        <div>
+                            <div class="plan-cat">Bắt đầu</div>
+                            <div class="plan-name">Đăng nhập để xem kế hoạch & điểm danh mỗi ngày</div>
+                        </div>
+                    </div>
+                    <span class="plan-cta-pill">Đăng nhập</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.page_link("pages/Auth.py", label="Đăng nhập / Tạo tài khoản ngay", icon="🔑")
+        elif not tasks:
+            st.markdown(
+                """
+                <div class="plan-row">
+                    <div class="plan-row-left">
+                        <div class="plan-icon">✨</div>
+                        <div>
+                            <div class="plan-cat">Chưa có nhiệm vụ</div>
+                            <div class="plan-name">Hãy dùng AI Chuyên gia & Planner để tạo kế hoạch hôm nay</div>
+                        </div>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.page_link("pages/AI_Planner.py", label="Lập kế hoạch với AI", icon="🧠")
+        else:
+            first_pending_marked = False
+            for task in tasks[:6]:
+                is_done = task.get("status") == "completed"
+                pillar = escape(str(task.get("pillar") or "Nhiệm vụ"))
+                title = escape(str(task.get("title") or "Nhiệm vụ chưa đặt tên"))
+                goal_parent = escape(str(task.get("goal_parent") or ""))
+                mins = int(task.get("estimated_minutes") or 15)
+                is_active = (not is_done) and (not first_pending_marked)
+                if is_active:
+                    first_pending_marked = True
+
+                row_cls = "plan-row active" if is_active else "plan-row"
+                name_cls = "plan-name done" if is_done else "plan-name"
+                icon = "✅" if is_done else ("🔥" if task.get("is_hard_habit") else "📌")
+                subtitle = f" • {goal_parent}" if goal_parent else ""
+
+                if is_done:
+                    right_badge = '<span class="plan-badge-done">ĐÃ XONG</span>'
+                elif is_active:
+                    right_badge = '<span class="plan-cta-pill">Tiếp theo</span>'
+                else:
+                    right_badge = f'<span class="plan-time">🕒 ~{mins} phút</span>'
+
+                st.markdown(
+                    f"""
+                    <div class="{row_cls}">
+                        <div class="plan-row-left">
+                            <div class="plan-icon">{icon}</div>
+                            <div>
+                                <div class="plan-cat">{pillar}</div>
+                                <div class="{name_cls}">{title}{subtitle}</div>
+                            </div>
+                        </div>
+                        {right_badge}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            st.page_link("pages/Dashboard.py", label="Mở toàn bộ danh sách & gửi minh chứng →", icon="📋")
+
+with right_col:
+    render_roadmap_card(
+        goals_data=goals_data,
+        tasks=tasks,
+        main_goal_text=str(user.get("main_goal") or ""),
+    )
+    st.markdown("<div style='height:0.4rem'></div>", unsafe_allow_html=True)
+    st.page_link("pages/Goal_Hierarchy.py", label="Mở bản đồ Mục tiêu 4 cấp →", icon="🎯", use_container_width=True)
+
+# 4. Hồ sơ ưu tiên 4 trụ cột (gọn gàng trong expander để giữ bố cục sạch như ảnh mẫu)
+if is_logged_in:
+    st.markdown("<div style='height:0.7rem'></div>", unsafe_allow_html=True)
+    with st.expander("🧭 Thông tin cá nhân & Bản đồ ưu tiên 4 trụ cột (Life Audit)", expanded=False):
         hdr_c1, hdr_c2 = st.columns([2.2, 1], vertical_alignment="center")
         with hdr_c1:
-            st.markdown("### Thông tin cá nhân & Bản đồ ưu tiên 4 trụ cột")
             st.caption("AI tự động phân bổ thời gian và cường độ kế hoạch dựa trên thứ tự ưu tiên Life Audit của bạn.")
         with hdr_c2:
-            if st.button("🧭 Làm lại Trắc nghiệm Đầu vào & Ưu tiên", width="stretch"):
+            if st.button("🧭 Làm lại Trắc nghiệm Đầu vào", use_container_width=True):
                 st.session_state.force_retake_onboarding = True
                 st.session_state.onboarding_step = 0
                 st.switch_page("pages/Onboarding.py")
         render_personal_summary(user)
-    st.markdown("<br>", unsafe_allow_html=True)
-else:
-    st.markdown(
-        """
-        <div class="eyebrow">PERSONAL OPERATING SYSTEM</div>
-        <div class="hero-panel">
-            <div class="hero-kicker">Your goals, with a clear direction</div>
-            <div class="hero-title">Biến mục tiêu lớn thành tiến bộ mỗi ngày.</div>
-            <div class="hero-copy">Một không gian duy nhất để định hướng cuộc sống, phân rã mục tiêu, theo dõi thói quen và ghi nhận những gì bạn thực sự hoàn thành.</div>
-            <div class="hero-chip">✦ Plan with intention · Execute with evidence</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-st.caption("Tổ chức tầm nhìn, giữ nhịp thực thi và nhìn thấy tiến bộ của chính mình.")
-
-c1, c2, c3 = st.columns(3, gap="large")
-with c1:
-    st.markdown('<div class="feature-card"><div class="feature-icon">◈</div><div class="feature-title">Life Audit</div><div class="feature-copy">Nhìn lại các trụ cột quan trọng, xác định lĩnh vực cần ưu tiên và tạo định hướng phát triển cân bằng.</div></div>', unsafe_allow_html=True)
-with c2:
-    st.markdown('<div class="feature-card"><div class="feature-icon">⌘</div><div class="feature-title">AI Expert & Notebook</div><div class="feature-copy">Trò chuyện cùng chuyên gia của từng trụ cột, đính kèm PDF/YouTube để phân tích và lập kế hoạch cá nhân hóa.</div></div>', unsafe_allow_html=True)
-with c3:
-    st.markdown('<div class="feature-card"><div class="feature-icon">◉</div><div class="feature-title">Evidence & Growth</div><div class="feature-copy">Theo dõi tiến độ, tải minh chứng và quan sát sự nhất quán qua từng ngày.</div></div>', unsafe_allow_html=True)
-
-st.markdown("<br>", unsafe_allow_html=True)
-left, right = st.columns([1.35, 1], gap="large")
-with left:
-    with st.container(border=True):
-        st.markdown("### Bắt đầu từ điều quan trọng nhất")
-        st.write("Đừng cố hoàn thành tất cả cùng lúc. Hãy chọn một mục tiêu có ý nghĩa, chia nhỏ thành bước tiếp theo và bắt đầu thực hiện.")
-        if st.session_state.get("logged_in", False):
-            st.page_link("pages/Dashboard.py", label="Mở Dashboard", icon="↗️")
-        else:
-            st.page_link("pages/Auth.py", label="Đăng nhập để bắt đầu", icon="↗️")
-with right:
-    with st.container(border=True):
-        st.markdown("### Không gian của bạn")
-        if st.session_state.get("logged_in", False) and st.session_state.get("user"):
-            st.success(f"Đang đăng nhập: {st.session_state.user.get('username', 'User')}")
-            st.caption("Các trang Dashboard, Mục tiêu và Theo dõi 30 ngày đã sẵn sàng.")
-        else:
-            st.markdown('<div class="info-banner">Đăng nhập hoặc tạo tài khoản để bắt đầu sử dụng không gian cá nhân.</div>', unsafe_allow_html=True)
-            st.page_link("pages/Auth.py", label="Đăng nhập / Tạo tài khoản", icon="🔑")
-
-st.markdown("<div class='muted-small' style='text-align:center;margin-top:2rem'>AI Personal OS · Build a life by design, one day at a time.</div>", unsafe_allow_html=True)
