@@ -1,7 +1,7 @@
 """v4_ai_expert_notebook: thêm bảng nguồn tài liệu NotebookLM và hội thoại Chuyên gia AI theo trụ cột
 
-Revision ID: d4f9a2b7c8e1
-Revises: c3e8b9a1d4f2
+Revision ID: f6b8d3e2a1c4
+Revises: e5a7c1d9f3b6
 Create Date: 2026-11-27 15:30:00
 
 Kiểm tra sự tồn tại của bảng trước khi tạo/xóa để tương thích an toàn trên cả MySQL 8 và SQLite.
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from alembic import op
 
-revision: str = "d4f9a2b7c8e1"
-down_revision: Union[str, Sequence[str], None] = "c3e8b9a1d4f2"
+revision: str = "f6b8d3e2a1c4"
+down_revision: Union[str, Sequence[str], None] = "e5a7c1d9f3b6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
