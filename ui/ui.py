@@ -1,4 +1,4 @@
-"""Shared visual system and navigation for AI Personal OS (Warm Notebook / Pastel Stationery Theme)."""
+"""Shared visual system and navigation for AI Personal OS (Cosmic / Deep Space Theme)."""
 from datetime import date, timedelta
 from html import escape
 from typing import Any, Dict, List, Optional
@@ -7,36 +7,37 @@ import streamlit as st
 
 
 def inject_styles() -> None:
-    """Apply the warm parchment / notebook / pastel washi-tape design system."""
+    """Apply the deep-space / cosmic nebula / starlight glass design system."""
     st.markdown(
         """
         <style>
         @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 
         :root {
-            --app-bg: #efe9dc;
-            --app-bg-deep: #e6dfd0;
-            --surface: #faf7f0;
-            --surface-pure: #fffdf8;
-            --surface-soft: #f3ede0;
-            --surface-sand: #e7ddb9;
-            --surface-sand-deep: #ddd0a6;
-            --ink: #2b2318;
-            --ink-soft: #4f4537;
-            --muted: #847864;
-            --line: #dfd5c2;
-            --line-strong: #c8bba2;
-            --accent: #6c5b3e;
-            --accent-dark: #54462e;
-            --accent-soft: #ebe2c8;
-            --coral: #df644d;
-            --coral-soft: #fde8e3;
-            --mint: #2d8a64;
-            --mint-soft: #e6f5ee;
-            --warning: #b57b22;
-            --danger: #c84b4b;
-            --shadow-card: 0 6px 20px rgba(74, 58, 34, 0.06);
-            --shadow-soft: 0 2px 10px rgba(74, 58, 34, 0.045);
+            --app-bg: #070b1a;
+            --app-bg-deep: #040712;
+            --surface: #10172f;
+            --surface-pure: #151e3d;
+            --surface-soft: #182246;
+            --surface-sand: #141a3a;
+            --surface-sand-deep: #0f1430;
+            --ink: #f1f5ff;
+            --ink-soft: #c8d2f0;
+            --muted: #8d9bc2;
+            --line: rgba(148, 163, 224, 0.22);
+            --line-strong: rgba(167, 139, 250, 0.42);
+            --accent: #8b5cf6;
+            --accent-dark: #7c3aed;
+            --accent-soft: rgba(139, 92, 246, 0.18);
+            --cyan: #38bdf8;
+            --coral: #f472b6;
+            --coral-soft: rgba(244, 114, 182, 0.18);
+            --mint: #34d399;
+            --mint-soft: rgba(52, 211, 153, 0.16);
+            --warning: #fbbf24;
+            --danger: #fb7185;
+            --shadow-card: 0 10px 28px rgba(3, 7, 24, 0.55), 0 0 0 1px rgba(148, 163, 224, 0.08);
+            --shadow-soft: 0 4px 16px rgba(3, 7, 24, 0.4);
         }
 
         html, body, [class*="css"] {
@@ -47,29 +48,32 @@ def inject_styles() -> None:
         [data-testid="stAppViewContainer"] {
             background-color: var(--app-bg);
             background-image:
-                radial-gradient(circle at 14% 10%, rgba(255, 252, 244, 0.65), transparent 34rem),
-                radial-gradient(circle at 88% 8%, rgba(219, 204, 240, 0.22), transparent 28rem),
-                radial-gradient(rgba(132, 120, 100, 0.09) 1px, transparent 1px);
-            background-size: 100% 100%, 100% 100%, 22px 22px;
+                radial-gradient(circle at 12% 14%, rgba(139, 92, 246, 0.22), transparent 34rem),
+                radial-gradient(circle at 86% 10%, rgba(56, 189, 248, 0.16), transparent 30rem),
+                radial-gradient(circle at 52% 88%, rgba(244, 114, 182, 0.11), transparent 32rem),
+                radial-gradient(rgba(255, 255, 255, 0.32) 1px, transparent 1px),
+                radial-gradient(rgba(167, 139, 250, 0.24) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 100% 100%, 42px 42px, 78px 78px;
+            background-position: 0 0, 0 0, 0 0, 0 0, 21px 21px;
             color: var(--ink);
         }
 
         [data-testid="stHeader"] {
-            background: rgba(239, 233, 220, 0.78);
-            backdrop-filter: blur(8px);
+            background: rgba(7, 11, 26, 0.78);
+            backdrop-filter: blur(10px);
         }
         [data-testid="stToolbar"] { right: 1.4rem; }
 
-        /* ---------------- Sidebar: Notebook Card ---------------- */
+        /* ---------------- Sidebar: Space Station Navigation ---------------- */
         [data-testid="stSidebar"] {
             min-width: 248px;
             max-width: 248px;
             background: transparent !important;
         }
         [data-testid="stSidebar"] > div:first-child {
-            background: var(--surface);
+            background: linear-gradient(180deg, #0c1228 0%, #090e20 100%);
             border-right: 1px solid var(--line);
-            box-shadow: 4px 0 24px rgba(74, 58, 34, 0.05);
+            box-shadow: 6px 0 28px rgba(2, 6, 23, 0.55);
             padding-top: 0.4rem;
         }
         [data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
@@ -87,11 +91,11 @@ def inject_styles() -> None:
             padding: 0.35rem 0.9rem 0.65rem;
         }
         .binder-hole {
-            width: 11px;
-            height: 11px;
+            width: 10px;
+            height: 10px;
             border-radius: 50%;
-            background: var(--app-bg-deep);
-            box-shadow: inset 0 1.5px 3px rgba(68, 53, 30, 0.18);
+            background: radial-gradient(circle, #38bdf8 0%, #8b5cf6 70%, transparent 100%);
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
         }
 
         .brand-lockup {
@@ -105,7 +109,7 @@ def inject_styles() -> None:
             font-weight: 800;
             font-size: 1.42rem;
             letter-spacing: -0.04em;
-            background: linear-gradient(90deg, #3b82f6 0%, #8b5cf6 52%, #f97316 100%);
+            background: linear-gradient(90deg, #38bdf8 0%, #a78bfa 52%, #f472b6 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             line-height: 1;
@@ -132,15 +136,15 @@ def inject_styles() -> None:
             transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
         }
         [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover {
-            background: #efe7d4;
-            border-color: #dcd0b5;
+            background: rgba(139, 92, 246, 0.14);
+            border-color: rgba(167, 139, 250, 0.32);
             transform: translateX(2px);
         }
         [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] {
-            background: var(--accent-soft);
-            border: 1px solid #9d8e6f;
+            background: linear-gradient(90deg, rgba(139, 92, 246, 0.28), rgba(56, 189, 248, 0.14));
+            border: 1px solid rgba(167, 139, 250, 0.55);
             color: var(--ink) !important;
-            box-shadow: 0 2px 8px rgba(108, 91, 62, 0.1);
+            box-shadow: 0 0 14px rgba(139, 92, 246, 0.22);
         }
         [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p {
             color: inherit !important;
@@ -179,7 +183,7 @@ def inject_styles() -> None:
             margin: 0.75rem 0.2rem;
         }
         .side-user-card {
-            background: var(--surface-soft);
+            background: rgba(21, 30, 61, 0.85);
             border: 1px solid var(--line);
             border-radius: 16px;
             padding: 0.8rem;
@@ -200,11 +204,12 @@ def inject_styles() -> None:
             align-items: center;
             justify-content: center;
             border-radius: 50%;
-            background: #d8f0e2;
-            border: 2px solid #8bc9a6;
-            color: #1f6b4b;
+            background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(139, 92, 246, 0.35));
+            border: 2px solid #38bdf8;
+            color: #e0f2fe;
             font-weight: 800;
             font-size: 0.9rem;
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
         }
         .side-user-name {
             color: var(--ink);
@@ -224,7 +229,7 @@ def inject_styles() -> None:
             margin-top: 0.6rem;
         }
         .side-mini-stat {
-            background: var(--surface-pure);
+            background: rgba(11, 17, 38, 0.85);
             border: 1px solid var(--line);
             border-radius: 10px;
             padding: 0.38rem 0.48rem;
@@ -280,16 +285,17 @@ def inject_styles() -> None:
         [data-testid="stVerticalBlockBorderWrapper"] {
             border: 1px solid var(--line) !important;
             border-radius: 20px !important;
-            background: var(--surface);
+            background: rgba(16, 23, 47, 0.88);
+            backdrop-filter: blur(8px);
             box-shadow: var(--shadow-card);
         }
 
         [data-testid="stProgressBar"] > div > div > div > div {
-            background: linear-gradient(90deg, #8b7752, #6c5b3e);
+            background: linear-gradient(90deg, #38bdf8, #8b5cf6, #f472b6);
             border-radius: 999px;
         }
         [data-testid="stProgressBar"] > div {
-            background: #e6decb;
+            background: rgba(148, 163, 224, 0.18);
             border-radius: 999px;
         }
 
@@ -304,22 +310,23 @@ def inject_styles() -> None:
         }
         .stButton > button:hover, .stFormSubmitButton > button:hover {
             background: var(--accent-soft);
-            border-color: var(--accent);
+            border-color: var(--cyan);
             color: var(--ink);
             transform: translateY(-1px);
+            box-shadow: 0 0 14px rgba(56, 189, 248, 0.25);
         }
         .stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"] {
-            background: var(--accent);
-            border: 1px solid var(--accent);
-            color: #fffdf8;
-            box-shadow: 0 4px 12px rgba(108, 91, 62, 0.22);
+            background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%);
+            border: 1px solid rgba(167, 139, 250, 0.65);
+            color: #ffffff;
+            box-shadow: 0 4px 16px rgba(124, 58, 237, 0.38);
         }
         .stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primary"]:hover {
-            background: var(--accent-dark);
-            border-color: var(--accent-dark);
-            color: #fffdf8;
+            background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
+            border-color: #c4b5fd;
+            color: #ffffff;
             transform: translateY(-1px);
-            box-shadow: 0 7px 16px rgba(108, 91, 62, 0.28);
+            box-shadow: 0 7px 20px rgba(139, 92, 246, 0.48);
         }
 
         .stTextInput input, .stTextArea textarea, .stNumberInput input {
@@ -329,12 +336,12 @@ def inject_styles() -> None:
             color: var(--ink) !important;
         }
         .stTextInput input:focus, .stTextArea textarea:focus {
-            border-color: var(--accent) !important;
-            box-shadow: 0 0 0 2px rgba(108, 91, 62, 0.14) !important;
+            border-color: var(--cyan) !important;
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22) !important;
         }
         [data-baseweb="tab-list"] { gap: 0.45rem; border-bottom: 1px solid var(--line); }
         [data-baseweb="tab"] { border-radius: 10px 10px 0 0; font-weight: 700; color: var(--muted); }
-        [aria-selected="true"] { color: var(--accent) !important; }
+        [aria-selected="true"] { color: #c4b5fd !important; }
         div[data-testid="stExpander"] {
             border: 1px solid var(--line);
             border-radius: 16px;
@@ -342,12 +349,12 @@ def inject_styles() -> None:
         }
         hr { border-color: var(--line) !important; }
 
-        /* ---------------- Notebook Greeting & Streak Header ---------------- */
+        /* ---------------- Cosmic Greeting & Streak Header ---------------- */
         .nb-header-card {
             position: relative;
             overflow: hidden;
-            background: var(--surface);
-            border: 1px solid var(--line);
+            background: linear-gradient(135deg, rgba(16, 23, 47, 0.96) 0%, rgba(27, 22, 62, 0.94) 100%);
+            border: 1px solid var(--line-strong);
             border-radius: 22px;
             padding: 1.25rem 1.45rem 1.1rem;
             box-shadow: var(--shadow-card);
@@ -355,13 +362,13 @@ def inject_styles() -> None:
         }
         .nb-header-blob {
             position: absolute;
-            top: -32px;
-            left: 39%;
-            width: 220px;
-            height: 110px;
-            background: #e9e0c7;
+            top: -40px;
+            left: 36%;
+            width: 260px;
+            height: 130px;
+            background: radial-gradient(circle, rgba(139, 92, 246, 0.42) 0%, rgba(56, 189, 248, 0.14) 55%, transparent 75%);
             border-radius: 50%;
-            opacity: 0.65;
+            opacity: 0.85;
             pointer-events: none;
         }
         .nb-header-top {
@@ -388,21 +395,22 @@ def inject_styles() -> None:
             flex-shrink: 0;
         }
         .nb-sparkle {
-            color: #c2b0d8;
+            color: #38bdf8;
             font-size: 1.35rem;
             line-height: 1;
+            text-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
         }
         .nb-mascot-badge {
             width: 44px;
             height: 44px;
             border-radius: 14px;
-            background: #f1ead8;
-            border: 1px solid var(--line);
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(56, 189, 248, 0.22));
+            border: 1px solid var(--line-strong);
             display: flex;
             align-items: center;
             justify-content: center;
             font-size: 1.45rem;
-            box-shadow: var(--shadow-soft);
+            box-shadow: 0 0 16px rgba(139, 92, 246, 0.3);
         }
 
         .nb-streak-bar {
@@ -413,7 +421,7 @@ def inject_styles() -> None:
             align-items: center;
             justify-content: space-between;
             gap: 0.9rem;
-            background: var(--surface-pure);
+            background: rgba(10, 15, 34, 0.72);
             border: 1px solid var(--line);
             border-radius: 16px;
             padding: 0.55rem 0.95rem;
@@ -427,13 +435,13 @@ def inject_styles() -> None:
             width: 78px;
             border-radius: 10px;
             overflow: hidden;
-            border: 1px solid var(--line);
-            background: #fff;
+            border: 1px solid var(--line-strong);
+            background: var(--surface-pure);
             text-align: center;
             flex-shrink: 0;
         }
         .nb-cal-month {
-            background: var(--coral);
+            background: linear-gradient(90deg, #8b5cf6, #ec4899);
             color: #fff;
             font-size: 0.62rem;
             font-weight: 700;
@@ -469,6 +477,7 @@ def inject_styles() -> None:
             height: 32px;
             border-radius: 50%;
             background: var(--coral-soft);
+            border: 1px solid rgba(244, 114, 182, 0.45);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -499,6 +508,7 @@ def inject_styles() -> None:
         }
         .nb-day-col.today {
             background: var(--coral-soft);
+            border: 1px solid rgba(244, 114, 182, 0.35);
         }
         .nb-day-lbl {
             font-size: 0.66rem;
@@ -506,13 +516,13 @@ def inject_styles() -> None:
             color: var(--muted);
         }
         .nb-day-col.today .nb-day-lbl {
-            color: var(--coral);
+            color: #f9a8d4;
         }
         .nb-day-dot {
             width: 17px;
             height: 17px;
             border-radius: 50%;
-            border: 1.5px solid #cbc0ac;
+            border: 1.5px solid rgba(148, 163, 224, 0.4);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -522,16 +532,17 @@ def inject_styles() -> None:
             background: transparent;
         }
         .nb-day-dot.done {
-            background: var(--coral);
-            border-color: var(--coral);
+            background: linear-gradient(135deg, #f472b6, #8b5cf6);
+            border-color: #f472b6;
             color: #fff;
+            box-shadow: 0 0 8px rgba(244, 114, 182, 0.5);
         }
         .nb-day-dot.future {
             width: 6px;
             height: 6px;
             margin: 5.5px 0;
             border: none;
-            background: #cbc0ac;
+            background: rgba(148, 163, 224, 0.35);
         }
         .nb-week-summary {
             padding-left: 0.6rem;
@@ -552,9 +563,9 @@ def inject_styles() -> None:
             color: var(--ink-soft);
         }
         .nb-checkin-pill.checked {
-            color: #b64734;
-            background: #fdf3f0;
-            border-color: #f2c8be;
+            color: #6ee7b7;
+            background: var(--mint-soft);
+            border-color: rgba(52, 211, 153, 0.45);
         }
 
         /* ---------------- Section Titles ---------------- */
@@ -578,7 +589,7 @@ def inject_styles() -> None:
             font-weight: 500;
         }
 
-        /* ---------------- Pastel Washi-Tape Cards ---------------- */
+        /* ---------------- Cosmic Planet / Nebula Cards ---------------- */
         .washi-card {
             position: relative;
             border-radius: 18px;
@@ -587,30 +598,33 @@ def inject_styles() -> None:
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            border: 1px solid rgba(74, 58, 34, 0.08);
+            border: 1px solid rgba(167, 139, 250, 0.25);
             box-shadow: var(--shadow-soft);
-            transition: transform 0.18s ease, box-shadow 0.18s ease;
+            transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
             margin-top: 8px;
         }
         .washi-card:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 10px 22px rgba(74, 58, 34, 0.1);
+            transform: translateY(-4px);
+            border-color: rgba(56, 189, 248, 0.55);
+            box-shadow: 0 12px 26px rgba(3, 7, 24, 0.65), 0 0 18px rgba(139, 92, 246, 0.22);
         }
         .washi-tape {
             position: absolute;
-            top: -9px;
+            top: -5px;
             left: 50%;
-            transform: translateX(-50%) rotate(-1.5deg);
-            width: 54px;
-            height: 17px;
-            border-radius: 3px;
-            opacity: 0.88;
+            transform: translateX(-50%);
+            width: 56px;
+            height: 8px;
+            border-radius: 999px;
+            opacity: 0.95;
+            box-shadow: 0 0 12px currentColor;
         }
         .washi-pill {
             display: inline-block;
             align-self: flex-start;
-            background: rgba(255, 255, 255, 0.82);
-            color: var(--ink-soft);
+            background: rgba(7, 11, 26, 0.62);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #e2e8ff;
             font-size: 0.63rem;
             font-weight: 800;
             letter-spacing: 0.04em;
@@ -631,7 +645,7 @@ def inject_styles() -> None:
             font-size: 0.74rem;
             color: var(--ink-soft);
             line-height: 1.42;
-            opacity: 0.88;
+            opacity: 0.9;
         }
         .washi-art {
             margin-top: 0.75rem;
@@ -641,18 +655,18 @@ def inject_styles() -> None:
             height: 62px;
         }
 
-        .washi-blue   { background: linear-gradient(180deg, #d7e6f7 0%, #c7dcf4 100%); }
-        .washi-purple { background: linear-gradient(180deg, #e7d8f8 0%, #dcc6f5 100%); }
-        .washi-peach  { background: linear-gradient(180deg, #fce3cc 0%, #f8d4b4 100%); }
-        .washi-mint   { background: linear-gradient(180deg, #ceeedc 0%, #bce5ce 100%); }
-        .washi-pink   { background: linear-gradient(180deg, #fad6e6 0%, #f5c3d9 100%); }
-        .washi-cream  { background: linear-gradient(180deg, #f3e8c6 0%, #eadbb0 100%); }
-        .washi-sky    { background: linear-gradient(180deg, #d5e3f8 0%, #c4d7f4 100%); }
+        .washi-blue   { background: linear-gradient(180deg, #12234d 0%, #0c1736 100%); }
+        .washi-purple { background: linear-gradient(180deg, #24174c 0%, #150f34 100%); }
+        .washi-peach  { background: linear-gradient(180deg, #311a3e 0%, #1d112b 100%); }
+        .washi-mint   { background: linear-gradient(180deg, #0f2c3a 0%, #0b1e2c 100%); }
+        .washi-pink   { background: linear-gradient(180deg, #331642 0%, #1e0f2e 100%); }
+        .washi-cream  { background: linear-gradient(180deg, #292145 0%, #181430 100%); }
+        .washi-sky    { background: linear-gradient(180deg, #10284c 0%, #0c1b36 100%); }
 
-        /* ---------------- Sand Plan Panel ("Kế hoạch hôm nay.") ---------------- */
+        /* ---------------- Mission Control Panel ("Kế hoạch hôm nay.") ---------------- */
         [data-testid="stVerticalBlockBorderWrapper"]:has(.sand-panel-marker) {
-            background: var(--surface-sand) !important;
-            border: 1px solid #d5c79e !important;
+            background: linear-gradient(155deg, rgba(18, 25, 56, 0.94) 0%, rgba(28, 22, 66, 0.94) 100%) !important;
+            border: 1px solid var(--line-strong) !important;
             border-radius: 22px !important;
             box-shadow: var(--shadow-card) !important;
             position: relative;
@@ -660,19 +674,13 @@ def inject_styles() -> None:
         }
         .sand-panel-marker { display: none; }
         .sand-tape {
-            width: 78px;
-            height: 18px;
-            margin-top: -1.15rem;
-            margin-bottom: 0.45rem;
-            border-radius: 3px;
-            background: repeating-linear-gradient(
-                90deg,
-                rgba(210, 195, 148, 0.92) 0px,
-                rgba(210, 195, 148, 0.92) 6px,
-                rgba(235, 226, 196, 0.92) 6px,
-                rgba(235, 226, 196, 0.92) 12px
-            );
-            box-shadow: 0 2px 6px rgba(74, 58, 34, 0.08);
+            width: 84px;
+            height: 8px;
+            margin-top: -0.95rem;
+            margin-bottom: 0.65rem;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #38bdf8 0%, #8b5cf6 55%, #f472b6 100%);
+            box-shadow: 0 0 14px rgba(139, 92, 246, 0.6);
         }
         .sand-header {
             display: flex;
@@ -693,8 +701,9 @@ def inject_styles() -> None:
             width: 48px;
             height: 48px;
             border-radius: 50%;
-            background: var(--surface-pure);
-            border: 2px solid var(--accent);
+            background: rgba(11, 17, 38, 0.9);
+            border: 2px solid var(--cyan);
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -709,16 +718,16 @@ def inject_styles() -> None:
             align-items: center;
             justify-content: space-between;
             gap: 0.85rem;
-            background: var(--surface-pure);
-            border: 1px solid #dfd4b9;
+            background: rgba(15, 22, 48, 0.88);
+            border: 1px solid var(--line);
             border-radius: 15px;
             padding: 0.78rem 1rem;
             margin-bottom: 0.6rem;
-            transition: transform 0.14s ease, border-color 0.14s ease;
+            transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
         }
         .plan-row.active {
-            border: 1.8px solid var(--accent);
-            box-shadow: 0 5px 16px rgba(108, 91, 62, 0.12);
+            border: 1.8px solid var(--cyan);
+            box-shadow: 0 0 18px rgba(56, 189, 248, 0.22);
         }
         .plan-row-left {
             display: flex;
@@ -730,8 +739,8 @@ def inject_styles() -> None:
             width: 36px;
             height: 36px;
             border-radius: 11px;
-            background: var(--surface-soft);
-            border: 1px solid var(--line);
+            background: rgba(139, 92, 246, 0.16);
+            border: 1px solid var(--line-strong);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -752,15 +761,15 @@ def inject_styles() -> None:
             margin-top: 2px;
         }
         .plan-name.done {
-            color: var(--ink-soft);
+            color: var(--muted);
         }
         .plan-badge-done {
             display: inline-flex;
             align-items: center;
             padding: 0.28rem 0.72rem;
             border-radius: 8px;
-            border: 1.3px solid #72b896;
-            color: var(--mint);
+            border: 1.3px solid rgba(52, 211, 153, 0.55);
+            color: #6ee7b7;
             background: var(--mint-soft);
             font-size: 0.7rem;
             font-weight: 800;
@@ -772,11 +781,12 @@ def inject_styles() -> None:
             align-items: center;
             padding: 0.34rem 0.9rem;
             border-radius: 999px;
-            background: var(--accent);
-            color: #fffdf8 !important;
+            background: linear-gradient(135deg, #8b5cf6, #38bdf8);
+            color: #ffffff !important;
             font-size: 0.76rem;
             font-weight: 750;
             white-space: nowrap;
+            box-shadow: 0 0 12px rgba(139, 92, 246, 0.35);
         }
         .plan-time {
             font-size: 0.76rem;
@@ -785,9 +795,9 @@ def inject_styles() -> None:
             white-space: nowrap;
         }
 
-        /* ---------------- Roadmap Panel ("Lộ trình.") ---------------- */
+        /* ---------------- Galactic Roadmap Panel ("Lộ trình.") ---------------- */
         .roadmap-card {
-            background: var(--surface);
+            background: linear-gradient(160deg, rgba(16, 23, 47, 0.95) 0%, rgba(19, 28, 58, 0.92) 100%);
             border: 1px solid var(--line);
             border-radius: 22px;
             padding: 1.15rem 1.2rem;
@@ -812,7 +822,9 @@ def inject_styles() -> None:
             font-family: 'Plus Jakarta Sans', sans-serif;
             font-size: 2.35rem;
             font-weight: 800;
-            color: var(--ink);
+            background: linear-gradient(90deg, #38bdf8 0%, #c4b5fd 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
             line-height: 1.05;
             margin-top: 0.15rem;
         }
@@ -827,14 +839,15 @@ def inject_styles() -> None:
             position: relative;
             height: 8px;
             border-radius: 999px;
-            background: #e5dcc9;
+            background: rgba(148, 163, 224, 0.2);
             margin-bottom: 0.35rem;
         }
         .roadmap-fill {
             height: 100%;
             border-radius: 999px;
-            background: linear-gradient(90deg, #8b7752, #6c5b3e);
+            background: linear-gradient(90deg, #38bdf8, #8b5cf6, #f472b6);
             min-width: 10px;
+            box-shadow: 0 0 10px rgba(139, 92, 246, 0.55);
         }
         .roadmap-pin {
             position: absolute;
@@ -843,7 +856,8 @@ def inject_styles() -> None:
             width: 3px;
             height: 18px;
             border-radius: 2px;
-            background: var(--ink);
+            background: #e0f2fe;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
         }
         .roadmap-pin-lbl {
             text-align: right;
@@ -878,16 +892,17 @@ def inject_styles() -> None:
             border: 1px solid var(--line);
         }
         .roadmap-chapter.active {
-            background: var(--accent);
-            border-color: var(--accent);
-            color: #fffdf8;
+            background: linear-gradient(135deg, #6d28d9 0%, #4338ca 100%);
+            border-color: rgba(196, 181, 253, 0.6);
+            color: #ffffff;
+            box-shadow: 0 6px 18px rgba(109, 40, 217, 0.38);
         }
         .roadmap-ch-kicker {
             font-size: 0.68rem;
             font-weight: 700;
             color: var(--muted);
         }
-        .roadmap-chapter.active .roadmap-ch-kicker { color: #e8dec5; }
+        .roadmap-chapter.active .roadmap-ch-kicker { color: #ddd6fe; }
         .roadmap-ch-name {
             font-size: 0.83rem;
             font-weight: 750;
@@ -895,18 +910,18 @@ def inject_styles() -> None:
             margin-top: 2px;
             line-height: 1.3;
         }
-        .roadmap-chapter.active .roadmap-ch-name { color: #fffdf8; }
+        .roadmap-chapter.active .roadmap-ch-name { color: #ffffff; }
         .roadmap-ch-ratio {
             font-size: 0.72rem;
             font-weight: 800;
             color: var(--muted);
             white-space: nowrap;
         }
-        .roadmap-chapter.active .roadmap-ch-ratio { color: #f5ebd1; }
+        .roadmap-chapter.active .roadmap-ch-ratio { color: #bae6fd; }
 
-        /* ---------------- Legacy Shared Classes (Adapted to Warm Theme) ---------------- */
+        /* ---------------- Legacy Shared Classes (Adapted to Cosmic Theme) ---------------- */
         .eyebrow {
-            color: var(--accent);
+            color: var(--cyan);
             font-size: 0.72rem;
             font-weight: 800;
             letter-spacing: 0.12em;
@@ -925,27 +940,27 @@ def inject_styles() -> None:
             padding: 1.45rem 1.65rem;
             border-radius: 22px;
             color: var(--ink);
-            background: linear-gradient(120deg, #faf7f0 0%, #f1e8d2 100%);
-            border: 1px solid var(--line);
+            background: linear-gradient(120deg, #10172f 0%, #1e1848 100%);
+            border: 1px solid var(--line-strong);
             box-shadow: var(--shadow-card);
             margin: 0.25rem 0 1.2rem;
         }
-        .hero-kicker { color: var(--accent); text-transform: uppercase; letter-spacing: 0.12em; font-size: 0.68rem; font-weight: 800; }
+        .hero-kicker { color: var(--cyan); text-transform: uppercase; letter-spacing: 0.12em; font-size: 0.68rem; font-weight: 800; }
         .hero-title { color: var(--ink); font: 800 clamp(1.35rem, 2.3vw, 1.9rem) 'Plus Jakarta Sans', sans-serif; letter-spacing: -0.035em; margin: 0.35rem 0 0.25rem; }
         .hero-copy { color: var(--ink-soft); max-width: 760px; font-size: 0.9rem; line-height: 1.58; }
         .hero-chip {
             display: inline-flex; margin-top: 0.85rem; padding: 0.34rem 0.72rem;
             border: 1px solid var(--line-strong); border-radius: 999px;
-            color: var(--accent-dark); font-size: 0.74rem; font-weight: 750;
+            color: #c4b5fd; font-size: 0.74rem; font-weight: 750;
             background: var(--surface-pure);
         }
         .section-heading { display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0 0.2rem; }
-        .section-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 5px var(--accent-soft); }
+        .section-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.18); }
         .task-title { color: var(--ink); font-weight: 750; font-size: 0.96rem; line-height: 1.4; }
         .task-meta { color: var(--muted); font-size: 0.77rem; line-height: 1.5; margin-top: 0.2rem; }
         .status-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 0.32rem 0.64rem; font-size: 0.71rem; font-weight: 800; white-space: nowrap; }
-        .status-done { color: var(--mint); background: var(--mint-soft); border: 1px solid #9bd1b6; }
-        .status-active { color: #8c5e18; background: #fdf1d6; border: 1px solid #e8cb8b; }
+        .status-done { color: #6ee7b7; background: var(--mint-soft); border: 1px solid rgba(52, 211, 153, 0.45); }
+        .status-active { color: #fde68a; background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.45); }
         .status-pending { color: var(--muted); background: var(--surface-soft); border: 1px solid var(--line); }
         .info-banner {
             padding: 0.85rem 1rem;
@@ -963,7 +978,7 @@ def inject_styles() -> None:
         }
         .feature-icon {
             width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
-            border-radius: 12px; background: var(--accent-soft); color: var(--accent-dark);
+            border-radius: 12px; background: var(--accent-soft); color: #c4b5fd;
             font-size: 1.1rem; margin-bottom: 0.7rem;
         }
         .feature-title { color: var(--ink); font-weight: 800; font-size: 0.95rem; margin-bottom: 0.3rem; }
@@ -972,7 +987,7 @@ def inject_styles() -> None:
         .goal-level-kicker { color: var(--muted); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 800; }
         .goal-level-value { color: var(--ink); font: 800 1.55rem 'Plus Jakarta Sans', sans-serif; margin: 0.25rem 0; }
         .calendar-day { min-height: 88px; padding: 0.65rem 0.5rem; border-radius: 14px; text-align: center; border: 1px solid var(--line); margin-bottom: 0.55rem; }
-        .calendar-day-number { font-size: 0.72rem; opacity: 0.8; font-weight: 700; }
+        .calendar-day-number { font-size: 0.72rem; opacity: 0.85; font-weight: 700; }
         .calendar-day-rate { font: 800 1.12rem 'Plus Jakarta Sans', sans-serif; margin-top: 0.25rem; }
         .legend-item { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 0.76rem; }
         .legend-swatch { width: 10px; height: 10px; border-radius: 3px; }
@@ -984,15 +999,15 @@ def inject_styles() -> None:
         .profile-label { color: var(--muted); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 800; }
         .profile-value { color: var(--ink); font-weight: 650; font-size: 0.92rem; line-height: 1.5; margin-top: 0.3rem; }
         .interest-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.4rem; }
-        .interest-chip { padding: 0.28rem 0.66rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent-dark); font-size: 0.75rem; font-weight: 700; border: 1px solid var(--line-strong); }
-        .survey-step { color: var(--accent); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+        .interest-chip { padding: 0.28rem 0.66rem; border-radius: 999px; background: var(--accent-soft); color: #ddd6fe; font-size: 0.75rem; font-weight: 700; border: 1px solid var(--line-strong); }
+        .survey-step { color: var(--cyan); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
 
-        /* --- AI Expert & NotebookLM Components (Warm Theme) --- */
+        /* --- AI Expert & NotebookLM Components (Cosmic Theme) --- */
         .expert-banner {
             display: flex; align-items: flex-start; justify-content: space-between; gap: 1.1rem;
             padding: 1.2rem 1.4rem; border-radius: 18px;
-            background: linear-gradient(135deg, #faf7f0 0%, #f3ebd7 100%);
-            border: 1px solid var(--line); box-shadow: var(--shadow-soft); margin: 0.45rem 0 1.15rem;
+            background: linear-gradient(135deg, #10172f 0%, #20194b 100%);
+            border: 1px solid var(--line-strong); box-shadow: var(--shadow-soft); margin: 0.45rem 0 1.15rem;
         }
         .expert-avatar {
             width: 52px; height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
@@ -1001,7 +1016,7 @@ def inject_styles() -> None:
         .expert-badge {
             display: inline-block; padding: 0.22rem 0.6rem; border-radius: 999px; font-size: 0.69rem;
             font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;
-            background: var(--accent-soft); color: var(--accent-dark); margin-bottom: 0.28rem;
+            background: var(--accent-soft); color: #c4b5fd; margin-bottom: 0.28rem;
         }
         .expert-title { color: var(--ink); font: 800 1.12rem 'Plus Jakarta Sans', sans-serif; margin: 0; }
         .expert-tagline { color: var(--muted); font-size: 0.85rem; line-height: 1.5; margin-top: 0.22rem; }
@@ -1016,11 +1031,11 @@ def inject_styles() -> None:
         }
         .source-type-pill {
             display: inline-block; padding: 0.14rem 0.48rem; border-radius: 6px; font-size: 0.65rem; font-weight: 800;
-            text-transform: uppercase; letter-spacing: 0.05em; background: var(--accent-soft); color: var(--accent-dark); margin-right: 0.4rem;
+            text-transform: uppercase; letter-spacing: 0.05em; background: var(--accent-soft); color: #c4b5fd; margin-right: 0.4rem;
         }
         .citation-box {
             margin-top: 0.55rem; padding: 0.55rem 0.78rem; border-radius: 11px; background: var(--surface-soft);
-            border-left: 3px solid var(--accent); font-size: 0.78rem; color: var(--ink-soft); line-height: 1.45;
+            border-left: 3px solid var(--cyan); font-size: 0.78rem; color: var(--ink-soft); line-height: 1.45;
         }
         .fact-item {
             padding: 0.48rem 0.7rem; border-radius: 10px; background: var(--surface-soft);
@@ -1171,7 +1186,7 @@ def render_greeting_streak_header(
                 <h1 class="nb-greeting">{greeting}</h1>
                 <div class="nb-mascot-wrap">
                     <span class="nb-sparkle">✦</span>
-                    <div class="nb-mascot-badge" title="AI Personal OS">🦝</div>
+                    <div class="nb-mascot-badge" title="AI Personal OS">👨‍🚀</div>
                 </div>
             </div>
             <div class="nb-streak-bar">
@@ -1184,7 +1199,7 @@ def render_greeting_streak_header(
                         </div>
                     </div>
                     <div class="nb-streak-stat">
-                        <div class="nb-flame">🔥</div>
+                        <div class="nb-flame">☄️</div>
                         <div>
                             <div class="nb-streak-num">{stats["streak"]} ngày</div>
                             <div class="nb-streak-sub">Chuỗi điểm danh</div>
@@ -1258,7 +1273,7 @@ def render_roadmap_card(
         f"""
         <div class="roadmap-card">
             <div class="roadmap-top">
-                <div class="roadmap-title">🗺️ Lộ trình.</div>
+                <div class="roadmap-title">🌌 Lộ trình.</div>
                 <span class="muted-small" style="font-weight:700">Mục tiêu 4 cấp →</span>
             </div>
             <div class="roadmap-pct">{avg_pct}%</div>
@@ -1308,17 +1323,17 @@ def render_sidebar() -> None:
             unsafe_allow_html=True,
         )
 
-        st.page_link("streamlit_app.py", label="Trang chủ", icon="🏡")
-        st.page_link("pages/Dashboard.py", label="Nhiệm vụ hôm nay", icon="📋")
-        st.page_link("pages/Goal_Hierarchy.py", label="Mục tiêu 4 cấp", icon="🎯")
-        st.page_link("pages/AI_Planner.py", label="AI Chuyên gia & Planner", icon="🧠")
-        st.page_link("pages/Evidence.py", label="Gửi minh chứng", icon="📎")
-        st.page_link("pages/Month_Tracker.py", label="Theo dõi 30 ngày", icon="🗓️")
-        st.page_link("pages/Life_Audit.py", label="Life Audit", icon="🧭")
-        st.page_link("pages/Weekly_Review.py", label="Weekly Review", icon="📈")
+        st.page_link("streamlit_app.py", label="Trang chủ", icon="🪐")
+        st.page_link("pages/Dashboard.py", label="Nhiệm vụ hôm nay", icon="🚀")
+        st.page_link("pages/Goal_Hierarchy.py", label="Mục tiêu 4 cấp", icon="🌌")
+        st.page_link("pages/AI_Planner.py", label="AI Chuyên gia & Planner", icon="🛸")
+    
+        st.page_link("pages/Month_Tracker.py", label="Theo dõi 30 ngày", icon="🌙")
+        st.page_link("pages/Life_Audit.py", label="Life Audit", icon="🔭")
+        
 
         st.markdown('<div class="side-divider"></div>', unsafe_allow_html=True)
-        st.page_link("pages/Profile.py", label="Hồ sơ & Telegram", icon="👤")
+        st.page_link("pages/Profile.py", label="Hồ sơ & Telegram", icon="👨‍🚀")
 
         if st.session_state.logged_in and st.session_state.user:
             user = st.session_state.user
@@ -1340,11 +1355,11 @@ def render_sidebar() -> None:
                     </div>
                     <div class="side-user-stats">
                         <div class="side-mini-stat">
-                            <div class="side-mini-val">🔥 Đều đặn</div>
+                            <div class="side-mini-val">☄️ Đều đặn</div>
                             <div class="side-mini-lbl">Mỗi ngày 1 chút</div>
                         </div>
                         <div class="side-mini-stat">
-                            <div class="side-mini-val" style="color:#6c5b3e">⏱ {free_h}h</div>
+                            <div class="side-mini-val" style="color:#38bdf8">⏳ {free_h}h</div>
                             <div class="side-mini-lbl">Quỹ giờ/ngày</div>
                         </div>
                     </div>
@@ -1363,7 +1378,7 @@ def render_sidebar() -> None:
                 '<div class="side-user-role" style="margin-top:4px">Đăng nhập để lưu lộ trình và điểm danh hàng ngày.</div></div>',
                 unsafe_allow_html=True,
             )
-            st.page_link("pages/Auth.py", label="Đăng nhập / Đăng ký", icon="🔑")
+            st.page_link("pages/Auth.py", label="Đăng nhập / Đăng ký", icon="🛰️")
 
         st.markdown('<div class="side-label">Kết nối dữ liệu</div>', unsafe_allow_html=True)
         new_mode = st.toggle(
@@ -1431,14 +1446,14 @@ FREE_HOURS_CHOICES = {
 }
 
 PRIORITY_GROUP_LABELS = {
-    "focus": "🔥 Trọng tâm ưu tiên #1",
-    "develop": "🌱 Phát triển đều đặn",
-    "maintain": "🛡️ Duy trì nhẹ nhàng",
+    "focus": "☄️ Trọng tâm ưu tiên #1",
+    "develop": "🌟 Phát triển đều đặn",
+    "maintain": "🛰️ Duy trì nhẹ nhàng",
 }
 
 PILLAR_QUIZ_BANK = {
     "finance": {
-        "icon": "💼",
+        "icon": "🪐",
         "states": [
             ("Đang đi học / tích lũy nền tảng, chưa có nguồn thu nhập ổn định", 5),
             ("Đã có công việc / thu nhập cơ bản nhưng chưa rõ lộ trình thăng tiến", 6),
@@ -1453,7 +1468,7 @@ PILLAR_QUIZ_BANK = {
         ],
     },
     "intellect": {
-        "icon": "📚",
+        "icon": "🔭",
         "states": [
             ("Đang bị ngợp kiến thức trên trường/chỗ làm, học trước quên sau", 4),
             ("Vẫn học đều nhưng dễ mất tập trung, muốn bứt phá GPA / Học bổng", 6),
@@ -1468,7 +1483,7 @@ PILLAR_QUIZ_BANK = {
         ],
     },
     "health": {
-        "icon": "🏋️",
+        "icon": "⚡",
         "states": [
             ("Ít vận động, ngồi máy tính nhiều, hay thức khuya và mệt mỏi", 4),
             ("Sức khỏe bình thường nhưng tập luyện ngắt quãng, chưa thành thói quen", 6),
@@ -1483,7 +1498,7 @@ PILLAR_QUIZ_BANK = {
         ],
     },
     "family": {
-        "icon": "🤝",
+        "icon": "🌙",
         "states": [
             ("Lịch bận chạy deadline nên ít trò chuyện sâu cùng gia đình/người thân", 4),
             ("Vẫn giữ liên lạc cơ bản nhưng muốn có thêm thời gian chất lượng thực sự", 6),
@@ -1552,13 +1567,13 @@ def render_personal_summary(user: dict) -> None:
     prio_html = ""
     if priorities:
         badge_map = {
-            "focus": ("🔥 Trọng tâm", "#fde8e3", "#b84530"),
-            "develop": ("🌱 Phát triển", "#e6f5ee", "#237352"),
-            "maintain": ("🛡️ Duy trì", "#efe9dc", "#6c5b3e"),
+            "focus": ("☄️ Trọng tâm", "rgba(244, 114, 182, 0.18)", "#f9a8d4"),
+            "develop": ("🌟 Phát triển", "rgba(52, 211, 153, 0.16)", "#6ee7b7"),
+            "maintain": ("🛰️ Duy trì", "rgba(139, 92, 246, 0.18)", "#c4b5fd"),
         }
         p_badges = []
         for p in priorities:
-            lbl, bg, fg = badge_map.get(p.get("priority_group", "develop"), ("🌱 Phát triển", "#e6f5ee", "#237352"))
+            lbl, bg, fg = badge_map.get(p.get("priority_group", "develop"), ("🌟 Phát triển", "rgba(52, 211, 153, 0.16)", "#6ee7b7"))
             p_badges.append(
                 f'<span style="display:inline-flex;align-items:center;gap:5px;padding:.3rem .68rem;'
                 f'border-radius:999px;background:{bg};color:{fg};font-size:.76rem;font-weight:750">'
@@ -1612,9 +1627,53 @@ def status_pill(status: str) -> str:
 def require_login() -> bool:
     if not st.session_state.get("logged_in", False):
         st.markdown(
-            '<div class="info-banner">🔐 Khu vực này cần đăng nhập. Hãy đăng nhập để mở không gian làm việc cá nhân.</div>',
+            '<div class="info-banner">🛰️ Khu vực này cần đăng nhập. Hãy đăng nhập để mở không gian làm việc cá nhân.</div>',
             unsafe_allow_html=True,
         )
-        st.page_link("pages/Auth.py", label="Đi đến đăng nhập", icon="🔑")
+        st.page_link("pages/Auth.py", label="Đi đến đăng nhập", icon="🛰️")
         return False
     return True
+
+
+def _calendar_store_path() -> "Path":
+    from pathlib import Path
+    return Path(__file__).resolve().parent / ".calendar_tasks.json"
+
+
+def _calendar_user_key(user: Optional[Dict[str, Any]] = None) -> str:
+    u = user or st.session_state.get("user") or {}
+    return str(u.get("id") or u.get("email") or u.get("username") or "guest")
+
+
+def load_calendar_tasks(user: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Đọc danh sách nhiệm vụ lịch đã lưu từ file JSON cục bộ (giữ nguyên khi F5/reload)."""
+    import json
+    p = _calendar_store_path()
+    if not p.exists():
+        return []
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return list(data.get(_calendar_user_key(user), []))
+    except Exception:
+        pass
+    return []
+
+
+def save_calendar_tasks(tasks: List[Dict[str, Any]], user: Optional[Dict[str, Any]] = None) -> None:
+    """Lưu danh sách nhiệm vụ lịch xuống file JSON cục bộ để không bị mất khi tải lại trang."""
+    import json
+    p = _calendar_store_path()
+    data: Dict[str, Any] = {}
+    if p.exists():
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    data[_calendar_user_key(user)] = tasks
+    try:
+        p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass

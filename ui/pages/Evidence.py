@@ -2,7 +2,7 @@ import streamlit as st
 
 st.set_page_config(
     page_title="Xác thực Minh chứng · AI Personal OS",
-    page_icon="📎",
+    page_icon="📡",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -32,8 +32,8 @@ except Exception as exc:
 if not tasks:
     with st.container(border=True):
         st.markdown("### Hôm nay chưa có nhiệm vụ cần xác thực")
-        st.write("Hãy tạo lộ trình mới tại mục **🧠 AI Chuyên gia & Planner** để bắt đầu.")
-        st.page_link("pages/AI_Planner.py", label="Mở AI Chuyên gia & Planner", icon="🧠")
+        st.write("Hãy tạo lộ trình mới tại mục **🛸 AI Chuyên gia & Planner** để bắt đầu.")
+        st.page_link("pages/AI_Planner.py", label="Mở AI Chuyên gia & Planner", icon="🛸")
     st.stop()
 
 tasks_sorted = sorted(tasks, key=lambda t: (not t.get("evidence_required"), t.get("title", "")))

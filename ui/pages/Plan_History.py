@@ -1,6 +1,6 @@
 import streamlit as st
 
-st.set_page_config(page_title="Lịch sử kế hoạch · AI Personal OS", page_icon="🕘", layout="wide")
+st.set_page_config(page_title="Lịch sử kế hoạch · AI Personal OS", page_icon="🌠", layout="wide")
 
 from ui import flatten_goal_tree, page_heading, require_login, setup_page
 

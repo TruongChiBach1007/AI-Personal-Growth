@@ -2,7 +2,7 @@ import streamlit as st
 
 st.set_page_config(
     page_title="Đăng nhập · AI Personal OS",
-    page_icon="🔑",
+    page_icon="🛰️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -51,15 +51,15 @@ _GOOGLE_BUTTON_CSS = """
 .google-login-btn {
     display: flex; align-items: center; justify-content: center; gap: .6rem;
     width: 100%; box-sizing: border-box; padding: .62rem 1rem;
-    background: #ffffff; color: #3c4043 !important; text-decoration: none !important;
-    border: 1px solid #dadce0; border-radius: 11px; font-weight: 600; font-size: .95rem;
-    box-shadow: 0 1px 2px rgba(60,64,67,.08); transition: background .15s ease, box-shadow .15s ease;
+    background: #151e3d; color: #f1f5ff !important; text-decoration: none !important;
+    border: 1px solid rgba(167, 139, 250, 0.42); border-radius: 11px; font-weight: 600; font-size: .95rem;
+    box-shadow: 0 4px 12px rgba(3, 7, 24, 0.35); transition: background .15s ease, box-shadow .15s ease, border-color .15s ease;
 }
-.google-login-btn:hover { background: #f8f9fa; box-shadow: 0 2px 6px rgba(60,64,67,.15); }
+.google-login-btn:hover { background: #1e2952; border-color: #38bdf8; box-shadow: 0 0 14px rgba(56, 189, 248, 0.25); }
 .google-login-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
 .auth-or { display: flex; align-items: center; gap: .75rem; margin: 1rem 0 .4rem;
-    color: #7b8197; font-size: .8rem; font-weight: 600; }
-.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: #e9eaf2; }
+    color: #8d9bc2; font-size: .8rem; font-weight: 600; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: rgba(148, 163, 224, 0.22); }
 </style>
 """
 
@@ -75,7 +75,7 @@ with center:
         st.markdown('<div class="auth-panel">', unsafe_allow_html=True)
         if st.session_state.get("logged_in", False) and st.session_state.get("user"):
             st.success(f"Bạn đang đăng nhập với tài khoản {st.session_state.user.get('username', 'User')}.")
-            st.page_link("pages/Dashboard.py", label="Đi đến Dashboard", icon="➡️")
+            st.page_link("pages/Dashboard.py", label="Đi đến Dashboard", icon="🚀")
         else:
             tab_login, tab_register = st.tabs(["Đăng nhập", "Tạo tài khoản"])
 

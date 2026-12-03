@@ -6,9 +6,9 @@ enableStaticServing = true
 showSidebarNavigation = false
 
 [theme]
-base = "light"
-primaryColor = "#7357e8"
-backgroundColor = "#f5f6fa"
-secondaryBackgroundColor = "#ffffff"
-textColor = "#20243a"
+base = "dark"
+primaryColor = "#8b5cf6"
+backgroundColor = "#070b1a"
+secondaryBackgroundColor = "#10172f"
+textColor = "#f1f5ff"
 font = "sans serif"

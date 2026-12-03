@@ -1,6 +1,6 @@
 import streamlit as st
 
-st.set_page_config(page_title="Life Audit · AI Personal OS", page_icon="🧭", layout="wide")
+st.set_page_config(page_title="Life Audit · AI Personal OS", page_icon="🔭", layout="wide")
 
 from ui import (
     PILLAR_QUIZ_BANK,

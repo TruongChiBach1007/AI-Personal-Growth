@@ -2,7 +2,7 @@ import streamlit as st
 from datetime import date, timedelta
 from html import escape
 
-st.set_page_config(page_title="Tạo & sửa mục tiêu · AI Personal OS", page_icon="✏️", layout="wide")
+st.set_page_config(page_title="Tạo & sửa mục tiêu · AI Personal OS", page_icon="🌠", layout="wide")
 
 from ui import flatten_goal_tree, page_heading, require_login, setup_page
 
@@ -45,15 +45,15 @@ with tab_tree:
         pct = float(node.get("progress_percent", 0))
         st.markdown(
             f'<div style="margin-left:{depth * 26}px;padding:.45rem .7rem;margin-bottom:.35rem;'
-            f'background:#fff;border:1px solid #e9eaf2;border-radius:12px">'
-            f'<span style="font-size:.72rem;font-weight:700;color:#7b8197">{LEVELS.get(node.get("level"), "")}</span> '
+            f'background:#151e3d;border:1px solid rgba(148,163,224,0.22);border-radius:12px">'
+            f'<span style="font-size:.72rem;font-weight:700;color:#8d9bc2">{LEVELS.get(node.get("level"), "")}</span> '
             f'<b>{escape(str(node.get("title", "")))}</b> {lock} · '
-            f'<span style="color:#7357e8;font-weight:700">{pct:.0f}%</span></div>',
+            f'<span style="color:#38bdf8;font-weight:700">{pct:.0f}%</span></div>',
             unsafe_allow_html=True,
         )
         for t in node.get("tasks", []):
             st.markdown(
-                f'<div style="margin-left:{depth * 26 + 26}px;font-size:.88rem;color:#4a5068">'
+                f'<div style="margin-left:{depth * 26 + 26}px;font-size:.88rem;color:#c8d2f0">'
                 f'• {escape(str(t.get("title", "")))} · {escape(str(t.get("due_date", "")))} · '
                 f'{escape(str(t.get("status", "")))}</div>',
                 unsafe_allow_html=True,

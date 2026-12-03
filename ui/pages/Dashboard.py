@@ -1,16 +1,19 @@
+from datetime import date, datetime
 from html import escape
 
 import streamlit as st
 
 st.set_page_config(
     page_title="Nhiệm vụ hôm nay · AI Personal OS",
-    page_icon="📋",
+    page_icon="🚀",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 from ui import (
+    load_calendar_tasks,
     render_greeting_streak_header,
+    save_calendar_tasks,
     render_roadmap_card,
     require_login,
     setup_page,
@@ -30,6 +33,32 @@ except Exception as exc:
     st.error(f"Không thể tải danh sách nhiệm vụ: {exc}")
     st.stop()
 
+# Đồng bộ các nhiệm vụ được thêm từ trang Theo dõi 30 ngày
+_today_iso = date.today().isoformat()
+_existing_ids = {f"api_{t.get('id')}" for t in tasks} | {str(t.get("id")) for t in tasks}
+if "calendar_tasks" not in st.session_state:
+    st.session_state.calendar_tasks = load_calendar_tasks(user)
+for _ct in st.session_state.get("calendar_tasks", []):
+    _ct_id = str(_ct.get("id", ""))
+    if _ct_id in _existing_ids or _ct_id.startswith("api_"):
+        continue
+    if _ct.get("date") == _today_iso or _ct.get("pin_today"):
+        _tot = int(_ct.get("total_count", 1))
+        _dn = int(_ct.get("done_count", 0))
+        _is_done = (_tot > 0 and _dn >= _tot) or bool(_ct.get("completed"))
+        _tags = _ct.get("tags") or ["Cá nhân"]
+        tasks.append(
+            {
+                "id": _ct_id,
+                "title": str(_ct.get("title") or "Nhiệm vụ"),
+                "pillar": ", ".join(str(x) for x in _tags),
+                "is_hard_habit": "Deadline" in _tags,
+                "status": "completed" if _is_done else "pending",
+                "evidence_required": False,
+                "source": "calendar",
+            }
+        )
+
 try:
     goals_data = api.get_goal_hierarchy_data() or {}
 except Exception:
@@ -48,69 +77,238 @@ def is_done(task: dict) -> bool:
     return task.get("status") == "completed"
 
 
-# ---------- Style riêng cho các hàng nhiệm vụ tương tác (nền kem / sổ tay ấm áp) ----------
+# ---------- Style riêng cho bảng Daily To-Do List (giống ảnh mẫu) ----------
 st.markdown(
     """
     <style>
-    [data-testid="stHorizontalBlock"]:has(.nb-task-row-marker) {
-        background: #fffdf8;
-        border: 1px solid #dfd4b9;
-        border-radius: 15px;
-        padding: 0.72rem 0.95rem;
-        margin: 0.45rem 0;
-        transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    [data-testid="stVerticalBlockBorderWrapper"]:has(.daily-todo-marker) {
+        background: rgba(15, 19, 38, 0.94) !important;
+        border: 1px solid rgba(148, 163, 224, 0.24) !important;
+        border-radius: 20px !important;
+        box-shadow: 0 14px 36px rgba(3, 7, 24, 0.58) !important;
+        padding: 0 0 0.85rem 0 !important;
+        overflow: hidden;
     }
-    [data-testid="stHorizontalBlock"]:has(.nb-task-row-marker):hover {
-        transform: translateY(-1px);
-        border-color: #b7a683;
-        box-shadow: 0 5px 14px rgba(74, 58, 34, 0.08);
-    }
-    [data-testid="stHorizontalBlock"]:has(.nb-task-active-marker) {
-        border: 1.8px solid #6c5b3e !important;
-        box-shadow: 0 6px 16px rgba(108, 91, 62, 0.13) !important;
-    }
-    .nb-task-row-marker, .nb-task-active-marker { display: none; }
-    .nb-task-cat {
-        font-size: 0.72rem;
-        font-weight: 700;
-        color: #847864;
+    .daily-todo-marker { display: none; }
+
+    .dt-header {
         display: flex;
         align-items: center;
-        gap: 0.4rem;
-        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 1.15rem 1.35rem 1rem;
+        background: rgba(10, 14, 30, 0.65);
+        border-bottom: 1px solid rgba(148, 163, 224, 0.16);
     }
-    .nb-hard-badge {
+    .dt-kicker {
+        font-size: 0.7rem;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #a5b4fc;
+        margin-bottom: 0.25rem;
+    }
+    .dt-date {
+        font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+        font-size: 1.28rem;
+        font-weight: 800;
+        color: #f8fafc;
+        letter-spacing: -0.02em;
+    }
+    .dt-clock-box {
+        background: rgba(7, 11, 24, 0.9);
+        border: 1px solid rgba(52, 211, 153, 0.32);
+        border-radius: 12px;
+        padding: 0.42rem 0.9rem;
+        text-align: right;
+        min-width: 145px;
+    }
+    .dt-clock-lbl {
+        font-size: 0.6rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        color: #94a3b8;
+        text-transform: uppercase;
+    }
+    .dt-clock-val {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: #34d399;
+        letter-spacing: 0.05em;
+        line-height: 1.25;
+    }
+
+    .dt-subheader {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.9rem 1.35rem 0.35rem;
+    }
+    .dt-sub-title {
+        font-size: 0.78rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #cbd5e1;
+    }
+    .dt-count-pill {
         display: inline-flex;
         align-items: center;
-        padding: 0.12rem 0.48rem;
+        padding: 0.22rem 0.72rem;
         border-radius: 999px;
-        background: #fce7cf;
-        color: #9e5a16;
-        font-size: 0.64rem;
-        font-weight: 800;
-    }
-    .nb-task-title {
-        color: #2b2318;
+        background: rgba(99, 102, 241, 0.2);
+        border: 1px solid rgba(129, 140, 248, 0.35);
+        color: #c7d2fe;
+        font-size: 0.72rem;
         font-weight: 750;
-        font-size: 0.94rem;
-        line-height: 1.38;
-        margin-top: 2px;
     }
-    .nb-task-title.done {
-        color: #7b705e;
+
+    /* Hàng nhiệm vụ bên trong Daily To-Do List */
+    [data-testid="stHorizontalBlock"]:has(.dt-row-marker) {
+        box-sizing: border-box !important;
+        width: calc(100% - 2.4rem) !important;
+        max-width: calc(100% - 2.4rem) !important;
+        background: rgba(20, 27, 54, 0.78);
+        border: 1px solid rgba(148, 163, 224, 0.22);
+        border-radius: 14px;
+        padding: 0.68rem 0.9rem;
+        margin: 0.45rem 1.2rem !important;
+        transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    [data-testid="stHorizontalBlock"]:has(.dt-row-marker) > [data-testid="stColumn"] {
+        min-width: 0 !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(.dt-row-marker):hover {
+        transform: translateY(-1px);
+        border-color: rgba(56, 189, 248, 0.55);
+    }
+    [data-testid="stHorizontalBlock"]:has(.dt-row-done-marker) {
+        background: rgba(16, 48, 46, 0.55) !important;
+        border: 1px solid rgba(52, 211, 153, 0.45) !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(.dt-row-active-marker) {
+        border: 1.6px solid #38bdf8 !important;
+        box-shadow: 0 0 16px rgba(56, 189, 248, 0.2) !important;
+    }
+    .dt-row-marker, .dt-row-done-marker, .dt-row-active-marker { display: none; }
+
+    .dt-check-box {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        font-weight: 900;
+        margin: 0 auto;
+    }
+    .dt-check-box.done {
+        background: #10b981;
+        color: #052e16;
+        box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+    }
+    .dt-check-box.pending {
+        background: rgba(15, 23, 42, 0.8);
+        border: 1.8px solid rgba(148, 163, 224, 0.45);
+        color: transparent;
+    }
+
+    .dt-meta-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+        margin-bottom: 0.25rem;
+    }
+    .dt-pill-hard {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0.14rem 0.55rem;
+        border-radius: 6px;
+        background: rgba(120, 82, 48, 0.48);
+        border: 1px solid rgba(251, 191, 36, 0.35);
+        color: #fef3c7;
+        font-size: 0.66rem;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+    }
+    .dt-pill-cat {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.14rem 0.55rem;
+        border-radius: 6px;
+        background: rgba(148, 163, 184, 0.2);
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        color: #e2e8f0;
+        font-size: 0.66rem;
+        font-weight: 700;
+    }
+    .dt-pct-gain {
+        font-size: 0.72rem;
+        font-weight: 800;
+        color: #34d399;
+    }
+    .dt-title {
+        font-size: 0.92rem;
+        font-weight: 650;
+        color: #f1f5ff;
+        line-height: 1.38;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .dt-title.done {
+        color: #cbd5e1;
         text-decoration: line-through;
     }
-    .nb-task-sub {
-        color: #847864;
-        font-size: 0.74rem;
-        margin-top: 2px;
-    }
-    .nb-task-time {
-        color: #847864;
-        font-size: 0.77rem;
-        font-weight: 650;
+    .dt-ai-done {
         text-align: right;
+        font-size: 0.8rem;
+        font-weight: 800;
+        color: #34d399;
         white-space: nowrap;
+    }
+
+    .dt-footer {
+        margin-top: 0.65rem;
+        padding: 0.95rem 1.35rem 1.1rem;
+        background: rgba(7, 10, 22, 0.88);
+        border-top: 1px solid rgba(148, 163, 224, 0.16);
+    }
+    .dt-footer-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0.55rem;
+    }
+    .dt-footer-lbl {
+        font-size: 0.76rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #cbd5e1;
+    }
+    .dt-footer-pct {
+        font-size: 0.92rem;
+        font-weight: 800;
+        color: #34d399;
+    }
+    .dt-progress-track {
+        width: 100%;
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(148, 163, 224, 0.16);
+        overflow: hidden;
+    }
+    .dt-progress-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #10b981 0%, #34d399 55%, #6ee7b7 100%);
+        box-shadow: 0 0 12px rgba(52, 211, 153, 0.5);
+        transition: width 0.3s ease;
     }
     </style>
     """,
@@ -158,6 +356,17 @@ def evidence_dialog(task: dict) -> None:
     if not task.get("evidence_required"):
         st.divider()
         if st.button("Hoàn thành không cần minh chứng", key=f"no_ev_{task_id}", use_container_width=True):
+            if task.get("source") == "calendar":
+                for _ct in st.session_state.get("calendar_tasks", []):
+                    if str(_ct.get("id")) == str(task_id):
+                        _tot = max(1, int(_ct.get("total_count", 1)))
+                        _ct["total_count"] = _tot
+                        _ct["done_count"] = _tot
+                        _ct["completed"] = True
+                        break
+                save_calendar_tasks(st.session_state.get("calendar_tasks", []), user)
+                st.session_state["todo_flash"] = task.get("title", "Nhiệm vụ")
+                st.rerun()
             try:
                 api.complete_task(task_id, task.get("target_value", 1.0))
             except Exception as exc:
@@ -170,33 +379,52 @@ def evidence_dialog(task: dict) -> None:
 render_greeting_streak_header(user, tasks, tracker_data)
 
 if flash := st.session_state.pop("todo_flash", None):
-    st.toast(f"Đã xác nhận: {flash}", icon="✅")
+    st.toast(f"Đã xác nhận: {flash}", icon="🌟")
 
 left_col, right_col = st.columns([1.72, 1], gap="large")
 
 with left_col:
     with st.container(border=True):
-        st.markdown('<span class="sand-panel-marker"></span><div class="sand-tape"></div>', unsafe_allow_html=True)
+        st.markdown('<span class="daily-todo-marker"></span>', unsafe_allow_html=True)
+
+        now_dt = datetime.now()
+        today_dt = date.today()
+        vn_weekdays = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
+        date_str = f"{vn_weekdays[today_dt.weekday()]}, {today_dt.strftime('%d/%m/%Y')}"
+        time_str = now_dt.strftime("%H:%M:%S")
+
         done_count = sum(1 for t in tasks if is_done(t))
         total_count = len(tasks)
+        day_pct = int(round(done_count / total_count * 100)) if total_count > 0 else 0
+
         st.markdown(
             f"""
-            <div class="sand-header">
-                <div class="sand-title">📋 Kế hoạch hôm nay.</div>
-                <div class="sand-ring">
-                    <span class="sand-ring-val">{done_count}/{total_count}</span>
-                    <span class="sand-ring-lbl">việc</span>
+            <div class="dt-header">
+                <div>
+                    <div class="dt-kicker">DAILY TO-DO LIST</div>
+                    <div class="dt-date">{escape(date_str)}</div>
                 </div>
+                <div class="dt-clock-box">
+                    <div class="dt-clock-lbl">REAL-TIME</div>
+                    <div class="dt-clock-val">{time_str}</div>
+                </div>
+            </div>
+            <div class="dt-subheader">
+                <span class="dt-sub-title">NHIỆM VỤ TRONG NGÀY</span>
+                <span class="dt-count-pill">{done_count}/{total_count} hoàn thành</span>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
         if not tasks:
+            st.markdown("<div style='padding: 0.75rem 1.35rem;'>", unsafe_allow_html=True)
             st.markdown("#### Hôm nay chưa có nhiệm vụ")
             st.caption("Khi có kế hoạch mới từ AI Planner, các công việc cần thực hiện sẽ xuất hiện tại đây.")
-            st.page_link("pages/AI_Planner.py", label="Mở AI Chuyên gia & Planner →", icon="🧠")
+            st.page_link("pages/AI_Planner.py", label="Mở AI Chuyên gia & Planner →", icon="🛸")
+            st.markdown("</div>", unsafe_allow_html=True)
         else:
+            default_share = round(100.0 / total_count, 1) if total_count > 0 else 0.0
             first_pending_marked = False
             for task in tasks:
                 tid = task.get("id")
@@ -205,48 +433,46 @@ with left_col:
                 if is_active:
                     first_pending_marked = True
 
-                col_icon, col_body, col_time, col_action = st.columns(
-                    [0.55, 4.4, 1.25, 1.45],
-                    vertical_alignment="center",
-                )
+                col_chk, col_body, col_act = st.columns([0.45, 5.2, 1.15], vertical_alignment="center")
 
-                with col_icon:
-                    marker_html = '<span class="nb-task-row-marker"></span>'
-                    if is_active:
-                        marker_html += '<span class="nb-task-active-marker"></span>'
-                    icon = "✅" if done else ("🔥" if task.get("is_hard_habit") else "📌")
-                    st.markdown(f'{marker_html}<div class="plan-icon">{icon}</div>', unsafe_allow_html=True)
+                with col_chk:
+                    markers = '<span class="dt-row-marker"></span>'
+                    if done:
+                        markers += '<span class="dt-row-done-marker"></span>'
+                    elif is_active:
+                        markers += '<span class="dt-row-active-marker"></span>'
+                    chk_cls = "dt-check-box done" if done else "dt-check-box pending"
+                    chk_sym = "✓" if done else ""
+                    st.markdown(f'{markers}<div class="{chk_cls}">{chk_sym}</div>', unsafe_allow_html=True)
 
                 with col_body:
-                    pillar = escape(str(task.get("pillar", "Chưa phân loại")))
-                    title = escape(str(task.get("title", "Nhiệm vụ chưa đặt tên")))
-                    goal = escape(str(task.get("goal_parent", "Chưa liên kết mục tiêu")))
-                    hard_tag = '<span class="nb-hard-badge">📌 HARD HABIT</span>' if task.get("is_hard_habit") else ""
-                    title_cls = "nb-task-title done" if done else "nb-task-title"
+                    pillar = escape(str(task.get("pillar") or "Nhiệm vụ"))
+                    title = escape(str(task.get("title") or "Nhiệm vụ chưa đặt tên"))
+                    weight_val = float(task.get("weight_percent") or task.get("impact_percent") or default_share)
+                    if task.get("is_hard_habit"):
+                        badge_html = '<span class="dt-pill-hard">📌 HARD HABIT</span>'
+                        display_title = f"📌 [HARD HABIT] {title}" if "HARD HABIT" not in title.upper() else title
+                    else:
+                        badge_html = f'<span class="dt-pill-cat">{pillar}</span>'
+                        display_title = title
+                    title_cls = "dt-title done" if done else "dt-title"
                     st.markdown(
-                        f'<div class="nb-task-cat">{pillar} {hard_tag}</div>'
-                        f'<div class="{title_cls}">{title}</div>'
-                        f'<div class="nb-task-sub">{goal}</div>',
+                        f'<div class="dt-meta-row">{badge_html}'
+                        f'<span class="dt-pct-gain">+{weight_val:.1f}%</span></div>'
+                        f'<div class="{title_cls}" title="{title}">{display_title}</div>',
                         unsafe_allow_html=True,
                     )
 
-                with col_time:
-                    minutes = int(task.get("estimated_minutes") or 0)
-                    st.markdown(f'<div class="nb-task-time">🕒 ~{minutes} phút</div>', unsafe_allow_html=True)
-
-                with col_action:
+                with col_act:
                     if done:
-                        st.markdown(
-                            '<div style="text-align:right"><span class="plan-badge-done">ĐÃ XONG</span></div>',
-                            unsafe_allow_html=True,
-                        )
-                    elif is_active:
-                        if st.button("Tiếp theo", type="primary", key=f"act_{tid}", use_container_width=True):
-                            evidence_dialog(task)
+                        st.markdown('<div class="dt-ai-done">AI ✓</div>', unsafe_allow_html=True)
                     else:
                         btn_label = "Minh chứng" if task.get("evidence_required") else "Thực hiện"
-                        if st.button(btn_label, key=f"act_{tid}", use_container_width=True):
+                        btn_type = "primary" if is_active else "secondary"
+                        if st.button(btn_label, type=btn_type, key=f"act_{tid}", use_container_width=True):
                             evidence_dialog(task)
+
+
 
 with right_col:
     render_roadmap_card(
@@ -255,4 +481,4 @@ with right_col:
         main_goal_text=str(user.get("main_goal") or ""),
     )
     st.markdown("<div style='height:0.4rem'></div>", unsafe_allow_html=True)
-    st.page_link("pages/Goal_Hierarchy.py", label="Mở bản đồ Mục tiêu 4 cấp →", icon="🎯", use_container_width=True)
+    st.page_link("pages/Goal_Hierarchy.py", label="Mở bản đồ Mục tiêu 4 cấp →", icon="🌌", use_container_width=True)

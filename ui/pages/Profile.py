@@ -1,7 +1,7 @@
 import streamlit as st
 from ui import page_heading, require_login, setup_page
 
-st.set_page_config(page_title="Hồ sơ · AI Personal OS", page_icon="👤", layout="wide")
+st.set_page_config(page_title="Hồ sơ · AI Personal OS", page_icon="👨‍🚀", layout="wide")
 setup_page()
 page_heading(
     "HỒ SƠ",

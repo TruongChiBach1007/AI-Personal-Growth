@@ -4,7 +4,7 @@ import streamlit as st
 
 st.set_page_config(
     page_title="Mục tiêu 4 cấp · AI Personal OS",
-    page_icon="🎯",
+    page_icon="🌌",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -43,10 +43,10 @@ day_rate = day_done_initial / len(day_tasks) if day_tasks else 0
 
 levels = st.columns(4, gap="medium")
 level_data = [
-    ("01 · MỤC TIÊU ĐỊNH HƯỚNG", f"{avg_year:.0%}", f"{len(year_goals)} mục tiêu gốc", "#f0edff", "#6550cb"),
-    ("02 · GIAI ĐOẠN THÁNG", f"{avg_month:.0%}", f"{len(month_tasks)} chặng tháng", "#eaf2ff", "#3869ba"),
-    ("03 · TRỌNG TÂM TUẦN", f"{avg_week:.0%}", f"{len(week_tasks)} chặng tuần", "#eaf8f3", "#16866a"),
-    ("04 · HÀNH ĐỘNG HÔM NAY", f"{day_rate:.0%}", f"{day_done_initial}/{len(day_tasks)} hoàn thành", "#fff4e5", "#b77b22"),
+    ("01 · MỤC TIÊU ĐỊNH HƯỚNG", f"{avg_year:.0%}", f"{len(year_goals)} mục tiêu gốc", "#1e1640", "#a78bfa"),
+    ("02 · GIAI ĐOẠN THÁNG", f"{avg_month:.0%}", f"{len(month_tasks)} chặng tháng", "#12244a", "#38bdf8"),
+    ("03 · TRỌNG TÂM TUẦN", f"{avg_week:.0%}", f"{len(week_tasks)} chặng tuần", "#0f2e38", "#34d399"),
+    ("04 · HÀNH ĐỘNG HÔM NAY", f"{day_rate:.0%}", f"{day_done_initial}/{len(day_tasks)} hoàn thành", "#2f1b3f", "#f472b6"),
 ]
 for col, (label, value, sub, bg, fg) in zip(levels, level_data):
     with col:
@@ -54,7 +54,7 @@ for col, (label, value, sub, bg, fg) in zip(levels, level_data):
             f'<div class="goal-level"><div class="goal-level-kicker">{label}</div>'
             f'<div class="goal-level-value">{value}</div>'
             f'<div style="color:{fg};font-size:.76rem;font-weight:700">{sub}</div>'
-            f'<div style="height:5px;background:#eff0f5;border-radius:99px;margin-top:.75rem;overflow:hidden">'
+            f'<div style="height:5px;background:rgba(148,163,224,0.2);border-radius:99px;margin-top:.75rem;overflow:hidden">'
             f'<div style="height:5px;width:{max(0,min(100,float(value.strip("%")))):.1f}%;background:{fg};border-radius:99px"></div></div></div>',
             unsafe_allow_html=True,
         )
@@ -67,12 +67,12 @@ col_tree, col_today = st.columns([1.35, 1], gap="large")
 # ==========================================================
 with col_tree:
     with st.container(border=True):
-        st.markdown("### 🌳 Lộ trình chia nhỏ (Từ Mốc lớn đến Chi tiết)")
+        st.markdown("### 🌌 Lộ trình chia nhỏ (Từ Mốc lớn đến Chi tiết)")
         st.caption("Bấm vào từng mục tiêu lớn để xem cách AI chia nhỏ dần xuống từng Tháng và từng Tuần.")
 
         if not raw_trees and not year_goals:
-            st.info("Chưa có mục tiêu nào. Hãy sang mục **🧠 AI Chuyên gia & Planner** để thiết kế lộ trình cá nhân hóa!")
-            st.page_link("pages/AI_Planner.py", label="Mở AI Chuyên gia & Planner", icon="🧠")
+            st.info("Chưa có mục tiêu nào. Hãy sang mục **🛸 AI Chuyên gia & Planner** để thiết kế lộ trình cá nhân hóa!")
+            st.page_link("pages/AI_Planner.py", label="Mở AI Chuyên gia & Planner", icon="🛸")
 
         for root in raw_trees:
             r_id = root["id"]
@@ -80,7 +80,7 @@ with col_tree:
             with st.container(border=True):
                 h1, h2 = st.columns([4.2, 1], vertical_alignment="center")
                 with h1:
-                    st.markdown(f"#### 🎯 {root.get('title', 'Mục tiêu')}")
+                    st.markdown(f"#### 🪐 {root.get('title', 'Mục tiêu')}")
                     st.caption(f"Hạn hoàn thành: {root.get('deadline', '—')} · Tiến độ tổng: {r_pct:.0%}")
                 with h2:
                     if st.button("🗑 Xóa", key=f"del_root_{r_id}", help="Xóa mục tiêu này và các việc con", width="stretch"):
@@ -96,20 +96,20 @@ with col_tree:
                 months = root.get("children") or []
                 for m_idx, m_node in enumerate(months):
                     m_pct = float(m_node.get("progress_percent", 0))
-                    with st.expander(f"🗓️ {m_node.get('title', '')} ({m_pct:.0f}%)", expanded=(m_idx == 0)):
+                    with st.expander(f"🌙 {m_node.get('title', '')} ({m_pct:.0f}%)", expanded=(m_idx == 0)):
                         weeks = m_node.get("children") or []
                         for w_node in weeks:
                             w_pct = float(w_node.get("progress_percent", 0))
                             st.markdown(
                                 f'<div style="padding:.5rem .75rem;margin-bottom:.4rem;border-radius:10px;'
-                                f'background:#fafaff;border:1px solid #e9eaf2">'
-                                f'<b style="font-size:.88rem;color:#20243a">📅 {escape(str(w_node.get("title", "")))}</b> '
-                                f'<span style="color:#7357e8;font-size:.78rem;font-weight:700">· {w_pct:.0f}%</span></div>',
+                                f'background:#151e3d;border:1px solid rgba(148,163,224,0.22)">'
+                                f'<b style="font-size:.88rem;color:#f1f5ff">☄️ {escape(str(w_node.get("title", "")))}</b> '
+                                f'<span style="color:#38bdf8;font-size:.78rem;font-weight:700">· {w_pct:.0f}%</span></div>',
                                 unsafe_allow_html=True,
                             )
                             w_tasks = w_node.get("tasks") or []
                             for wt in w_tasks[:3]:
-                                icon_done = "✅" if wt.get("status") == "completed" else "◦"
+                                icon_done = "🌟" if wt.get("status") == "completed" else "◦"
                                 st.caption(f"&nbsp;&nbsp;&nbsp;&nbsp;{icon_done} *{wt.get('due_date', '')}*: {wt.get('title', '')} ({wt.get('estimated_minutes', 45)}p)")
 
 # ==========================================================
@@ -117,7 +117,7 @@ with col_tree:
 # ==========================================================
 with col_today:
     with st.container(border=True):
-        st.markdown("### ☀️ Hành động cụ thể hôm nay")
+        st.markdown("### 🚀 Hành động cụ thể hôm nay")
         st.caption("Các đầu việc chi tiết cần làm trong hôm nay. Đánh dấu hoàn thành hoặc gửi minh chứng để AI xác thực.")
 
         if not day_tasks:
@@ -150,7 +150,7 @@ with col_today:
                             st.rerun()
 
                 with ev_col:
-                    with st.popover("📎 Minh chứng", width="stretch"):
+                    with st.popover("📡 Minh chứng", width="stretch"):
                         st.markdown(f"**Xác thực:** {task.get('title', '')[:70]}")
                         ev_mode = st.segmented_control(
                             "Loại minh chứng",

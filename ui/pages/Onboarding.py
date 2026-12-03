@@ -2,7 +2,7 @@ import streamlit as st
 
 st.set_page_config(
     page_title="Khảo sát cá nhân & Life Audit · AI Personal OS",
-    page_icon="🧭",
+    page_icon="🚀",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -148,7 +148,7 @@ with center:
     # ==========================================================
     elif step == 1:
         st.info(
-            "💡 **Nguyên tắc cá nhân hóa:** Hãy chọn **1–2 trụ cột làm 🔥 Trọng tâm ưu tiên #1**. "
+            "💡 **Nguyên tắc cá nhân hóa:** Hãy chọn **1–2 trụ cột làm ☄️ Trọng tâm ưu tiên #1**. "
             "Khi lập kế hoạch, AI sẽ ưu tiên phân bổ phần lớn quỹ thời gian và năng lượng đẹp nhất trong ngày cho trụ cột Trọng tâm của bạn!"
         )
 
