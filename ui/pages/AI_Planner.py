@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(
-    page_title="AI Chuyên gia & Planner · AI Personal OS",
+    page_title="Trợ lý AI · AI Personal OS",
     page_icon="🛸",
     layout="wide",
     initial_sidebar_state="expanded",
