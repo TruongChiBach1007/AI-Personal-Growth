@@ -348,22 +348,37 @@ def create_expert_session(
         ).all()
     )
 
+    is_free_chat = (payload.title or "").strip().lower() == "chat tự do"
+    init_ctx = {"chat_mode": "free"} if is_free_chat else {}
+
     chat_session = ExpertChatSession(
         user_id=current_user.id,
         pillar_id=payload.pillar_id,
         title=(payload.title or f"Tư vấn cùng {persona['expert_title']}")[:200],
-        extracted_context_json="{}",
+        extracted_context_json=json.dumps(init_ctx, ensure_ascii=False),
     )
     session.add(chat_session)
     session.flush()
 
-    welcome_md = build_welcome_message(pillar, persona, snapshot, active_src_count)
-    welcome_meta = {
-        "follow_up_questions": [],
-        "quick_replies": persona["starter_prompts"][:3],
-        "readiness_score": 15,
-        "discovery_stage": "discovering",
-    }
+    if is_free_chat:
+        welcome_md = (
+            "Xin chào! Mình là **Trợ lý AI đa năng**. "
+            "Bạn muốn hỏi đáp, trao đổi hay nhờ hỗ trợ về bất kỳ chủ đề nào (học tập, công việc, sức khỏe, kỹ năng, đời sống...) cứ nhắn trực tiếp nhé!"
+        )
+        welcome_meta = {
+            "follow_up_questions": [],
+            "quick_replies": [],
+            "readiness_score": 0,
+            "discovery_stage": "free_chat",
+        }
+    else:
+        welcome_md = build_welcome_message(pillar, persona, snapshot, active_src_count)
+        welcome_meta = {
+            "follow_up_questions": [],
+            "quick_replies": persona["starter_prompts"][:3],
+            "readiness_score": 15,
+            "discovery_stage": "discovering",
+        }
     first_msg = ExpertChatMessage(
         session_id=chat_session.id,
         role="assistant",
@@ -381,7 +396,7 @@ def create_expert_session(
             "session_id": chat_session.id,
             "pillar_id": chat_session.pillar_id,
             "title": chat_session.title,
-            "extracted_context": {},
+            "extracted_context": init_ctx,
             "latest_draft": None,
             "capacity_warning": None,
             "messages": [_serialize_message(first_msg)],

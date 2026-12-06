@@ -103,6 +103,49 @@
         "Deadline",
         "Học tập"
       ],
+      "done_count": 1,
+      "total_count": 1,
+      "estimated_minutes": 30,
+      "pin_today": true,
+      "completed": true
+    },
+    {
+      "id": "usr_9_2026-12-06_203929",
+      "date": "2026-12-06",
+      "title": "hjhjkjfsd",
+      "description": "srgerte",
+      "tags": [
+        "Deadline",
+        "Học tập"
+      ],
+      "done_count": 0,
+      "total_count": 1,
+      "estimated_minutes": 30,
+      "pin_today": true
+    },
+    {
+      "id": "usr_10_2026-12-06_204059",
+      "date": "2026-12-06",
+      "title": "Đọc 10 trang sách",
+      "description": "",
+      "tags": [
+        "Deadline",
+        "Học tập"
+      ],
+      "done_count": 0,
+      "total_count": 1,
+      "estimated_minutes": 30,
+      "pin_today": true
+    },
+    {
+      "id": "usr_11_2026-12-06_214558",
+      "date": "2026-12-06",
+      "title": "Họp online trên google meet",
+      "description": "",
+      "tags": [
+        "Deadline",
+        "Học tập"
+      ],
       "done_count": 0,
       "total_count": 1,
       "estimated_minutes": 30,

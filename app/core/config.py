@@ -25,6 +25,18 @@ class Settings(BaseSettings):
     EVIDENCE_CONFIDENCE_REVIEW: float = 0.5
     MAX_UPLOAD_SIZE_MB: int = 5
 
+    @property
+    def GEMINI_API_KEY(self) -> str:
+        return self.GROQ_API_KEY
+
+    @property
+    def GEMINI_MODEL_TEXT(self) -> str:
+        return self.GROQ_MODEL_TEXT
+
+    @property
+    def GEMINI_MODEL_VISION(self) -> str:
+        return self.GROQ_MODEL_VISION
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

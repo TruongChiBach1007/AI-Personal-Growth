@@ -804,6 +804,30 @@ def execute_expert_chat_turn(
     except Exception:
         extracted_ctx = {}
 
+    is_free_chat = (
+        extracted_ctx.get("chat_mode") == "free"
+        or (chat_session.title or "").strip().lower() == "chat tự do"
+        or (chat_session.title or "").strip().startswith("💬")
+    )
+    if is_free_chat:
+        extracted_ctx["chat_mode"] = "free"
+        persona = {
+            "persona_key": "general",
+            "expert_title": "Trợ lý AI Đa năng",
+            "expert_role_badge": "General AI Assistant",
+            "icon": "✨",
+            "accent_bg": "#151932",
+            "accent_color": "#8b5cf6",
+            "tagline": "Trò chuyện tự do, giải đáp mọi chủ đề và hỗ trợ lập kế hoạch khi cần.",
+            "system_instruction": (
+                "Bạn là Trợ lý AI cá nhân thông minh, đa năng và thân thiện. "
+                "Bạn trả lời trực tiếp, tự nhiên và chính xác mọi câu hỏi của người dùng trên bất kỳ lĩnh vực nào "
+                "(học tập, lập trình, sức khỏe, kỹ năng, đời sống, sáng tạo, tài chính...). "
+                "TUYỆT ĐỐI KHÔNG tự ý gán ghép hoặc lái cuộc trò chuyện sang chủ đề Tài chính hay bất kỳ trụ cột cố định nào trừ khi người dùng chủ động hỏi về chủ đề đó."
+            ),
+            "starter_prompts": [],
+        }
+
     user_msg = ExpertChatMessage(
         session_id=chat_session.id,
         role="user",
@@ -812,10 +836,13 @@ def execute_expert_chat_turn(
     session.add(user_msg)
     session.flush()
 
-    src_query = select(KnowledgeSource).where(
-        KnowledgeSource.user_id == user.id,
-        KnowledgeSource.pillar_id == req.pillar_id,
-    )
+    if is_free_chat:
+        src_query = select(KnowledgeSource).where(KnowledgeSource.user_id == user.id)
+    else:
+        src_query = select(KnowledgeSource).where(
+            KnowledgeSource.user_id == user.id,
+            KnowledgeSource.pillar_id == req.pillar_id,
+        )
     all_pillar_sources = list(session.exec(src_query).all())
     if req.source_ids is not None:
         id_set = set(req.source_ids)
@@ -867,6 +894,7 @@ def execute_expert_chat_turn(
             "2. Phải quy đổi sang HÀNH ĐỘNG ĐO LƯỜNG ĐƯỢC (Lead Metrics: buổi học sâu, buổi tập kháng lực, đề luyện, trang sách, % cột mốc).\n"
             "3. Khi tạo `proposed_plan`:\n"
             "   - `suggested_title`: Tiêu đề mục tiêu lớn rõ ràng, chuyên nghiệp.\n"
+            "   - `suggested_title`: GIỮ NGUYÊN VĂN tên mục tiêu lớn mà người dùng đã nêu, TUYỆT ĐỐI KHÔNG tự ý đổi tên hoặc viết lại thành tiêu đề khác.\n"
             "   - `strategy_overview`: Giải thích cụ thể 1 ngày làm gì, bao nhiêu phút, dùng phương pháp khoa học nào.\n"
             "   - `monthly_roadmap`: Chia thành các Tháng (tiêu đề từng tháng là định hướng giai đoạn lớn, từ nền tảng -> tăng tốc -> về đích).\n"
             "   - `weekly_roadmap`: Chia nhỏ từng Tháng thành 4–8 Tuần cụ thể (mỗi tuần làm trọng tâm gì).\n"
@@ -899,13 +927,44 @@ def execute_expert_chat_turn(
             else "KHÔNG CÓ TÀI LIỆU ĐÍNH KÈM: Hãy dùng 100% kiến thức chuyên môn sâu của chuyên gia hàng đầu trong lĩnh vực này để tư vấn thực chất."
         )
 
-        system_instruction = (
-            f"{persona['system_instruction']}\n"
-            f"{anti_naive_rules}\n"
-            "Giao tiếp bằng tiếng Việt tự nhiên, sắc sảo, trình bày Markdown đẹp mắt như ứng dụng Gemini chính thức."
-        )
+        if is_free_chat:
+            free_stage_directive = (
+                "BẮT BUỘC SINH BẢN ĐỀ XUẤT KẾ HOẠCH NGAY (`force_generate_plan=True`): "
+                "Hãy tổng hợp kế hoạch chi tiết từ cuộc trò chuyện trên vào `expert_reply_markdown` và điền đầy đủ `proposed_plan`, để `discovery_form=[]`, `discovery_stage='plan_generated'`, `readiness_score=95`."
+                if req.force_generate_plan
+                else (
+                    "CHẾ ĐỘ CHAT TỰ DO: Hãy trả lời tự nhiên, trực tiếp, đầy đủ vào đúng câu hỏi của người dùng trong `expert_reply_markdown`. "
+                    "Để `discovery_form=[]`, `proposed_plan=null`, `discovery_stage='free_chat'`, `readiness_score=50`. "
+                    "KHÔNG nhắc tới trụ cột Tài chính hay Life Audit trừ khi người dùng chủ động hỏi."
+                )
+            )
+            system_instruction = (
+                f"{persona['system_instruction']}\n"
+                + (f"{anti_naive_rules}\n" if req.force_generate_plan else "")
+                + "Giao tiếp bằng tiếng Việt tự nhiên, rõ ràng, trình bày Markdown đẹp mắt."
+            )
+            user_prompt = f"""
+=== NGỮ CẢNH NGƯỜI DÙNG ===
+- Họ tên: {snapshot['full_name']} | Vai trò/Nghề nghiệp: {snapshot['occupation']}
+{source_directive if notebook_block else ''}
 
-        user_prompt = f"""
+=== LỊCH SỬ TRÒ CHUYỆN ===
+{history_transcript or '(Lượt mở đầu)'}
+
+=== TIN NHẮN MỚI CỦA NGƯỜI DÙNG ===
+"{req.message}"
+
+=== CHỈ DẪN LƯỢT NÀY ===
+{free_stage_directive}
+"""
+        else:
+            system_instruction = (
+                f"{persona['system_instruction']}\n"
+                f"{anti_naive_rules}\n"
+                "Giao tiếp bằng tiếng Việt tự nhiên, sắc sảo, trình bày Markdown đẹp mắt như ứng dụng Gemini chính thức."
+            )
+
+            user_prompt = f"""
 === HỒ SƠ CÁ NHÂN & ƯU TIÊN LIFE AUDIT CỦA NGƯỜI DÙNG ===
 - Họ tên: {snapshot['full_name']} | Vai trò/Nghề nghiệp: {snapshot['occupation']}
 - Tình trạng sức khỏe: {snapshot['health_summary']}
@@ -1000,7 +1059,9 @@ def execute_expert_chat_turn(
 
     chat_session.extracted_context_json = json.dumps(extracted_ctx, ensure_ascii=False)
     chat_session.updated_at = utc_now()
-    if chat_session.title.startswith(("Phiên tư vấn", "Tư vấn cùng")) and req.message.strip():
+    if is_free_chat and chat_session.title.strip().lower() == "chat tự do" and req.message.strip():
+        chat_session.title = f"💬 {req.message.strip()[:72]}"
+    elif chat_session.title.startswith(("Phiên tư vấn", "Tư vấn cùng")) and req.message.strip():
         chat_session.title = req.message.strip()[:80]
     session.add(chat_session)
 
