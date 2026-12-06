@@ -525,17 +525,28 @@ def evidence_dialog(task: dict) -> None:
     ):
         with st.spinner("AI đang xác nhận minh chứng…"):
             try:
-                res = api.upload_evidence(task_id, file)
+                res = api.upload_evidence(task_id, file, task_title=task.get("title"))
             except Exception as exc:
                 st.error(f"Không gửi được minh chứng: {exc}")
                 return
 
         if res.get("status") == ACCEPTED:
+            if task.get("source") == "calendar":
+                for _ct in st.session_state.get("calendar_tasks", []):
+                    if str(_ct.get("id")) == str(task_id):
+                        _tot = max(1, int(_ct.get("total_count", 1)))
+                        _ct["total_count"] = _tot
+                        _ct["done_count"] = _tot
+                        _ct["completed"] = True
+                        break
+                save_calendar_tasks(st.session_state.get("calendar_tasks", []), user)
             st.session_state["todo_flash"] = task.get("title", "Nhiệm vụ")
             st.rerun()
 
         st.warning("AI chưa chấp nhận minh chứng này.")
-        if res.get("message"):
+        if res.get("reasoning"):
+            st.caption(f"Lý do AI: {res['reasoning']} (Độ tin cậy: {float(res.get('confidence', 0)):.0%})")
+        elif res.get("message"):
             st.caption(res["message"])
         st.info("Hãy tải lại ảnh rõ nét hơn và thử lại.")
 

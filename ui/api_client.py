@@ -296,10 +296,11 @@ class APIClient:
     # --- EVIDENCE UPLOAD (Ảnh AI Vision, Link kết quả hoặc Nhật ký thu hoạch) ---
     def upload_evidence(
         self,
-        task_id: int,
+        task_id,
         file=None,
         evidence_type: str = "image",
         text_or_url: Optional[str] = None,
+        task_title: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Nộp minh chứng thực thi nhiệm vụ (Ảnh chụp, Tài liệu, Link hoặc Ghi chú thu hoạch)."""
         if self.use_mock:
@@ -311,9 +312,11 @@ class APIClient:
                 "reasoning": "Nội dung minh chứng khớp rõ ràng với yêu cầu nhiệm vụ.",
                 "confidence": 0.95,
             }
-        form_data: Dict[str, Any] = {"task_id": task_id, "evidence_type": evidence_type}
+        form_data: Dict[str, Any] = {"task_id": str(task_id), "evidence_type": evidence_type}
         if text_or_url:
             form_data["text_or_url"] = text_or_url
+        if task_title:
+            form_data["task_title"] = str(task_title)
         files = {"file": (file.name, file.getvalue(), file.type)} if file is not None else None
         data = self._request(
             "POST",

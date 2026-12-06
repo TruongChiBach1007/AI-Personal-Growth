@@ -19,9 +19,6 @@ class Settings(BaseSettings):
     GROQ_MODEL_TEXT: str = "llama-3.3-70b-versatile"
     GROQ_MODEL_VISION: str = "meta-llama/llama-4-scout-17b-16e-instruct"
 
-    GEMINI_API_KEY: str = "groq"  # giữ khác rỗng để các module bật chế độ AI
-    GEMINI_MODEL_TEXT: str = "gemini-2.5-flash"
-    GEMINI_MODEL_VISION: str = "gemini-2.5-flash"
 
     # Ngưỡng AI Vision & giới hạn upload
     EVIDENCE_CONFIDENCE_ACCEPT: float = 0.8

@@ -38,7 +38,7 @@ def analyze_evidence_with_ai(
     filename: Optional[str] = None,
 ) -> VisionAnalysisOutput:
     client = None
-    if settings.GEMINI_API_KEY:
+    if settings.GROQ_API_KEY or settings.GEMINI_API_KEY:
         try:
             client = get_genai_client()
         except Exception as exc:
@@ -105,7 +105,23 @@ def analyze_evidence_with_ai(
     # 2. Xử lý ảnh chụp / tài liệu PDF bằng Gemini 2.5 Multimodal Vision
     if client is not None and file_bytes:
         try:
-            from google.genai import types
+            try:
+                from google.genai import types
+                img_part = types.Part.from_bytes(data=file_bytes, mime_type=mime_type or "image/jpeg")
+                gen_cfg = types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=GeminiVisionOutput,
+                    temperature=0.1,
+                )
+            except Exception:
+                from types import SimpleNamespace
+                img_part = SimpleNamespace(inline_data=SimpleNamespace(data=file_bytes, mime_type=mime_type or "image/jpeg"))
+                gen_cfg = SimpleNamespace(
+                    response_mime_type="application/json",
+                    response_schema=GeminiVisionOutput,
+                    temperature=0.1,
+                    system_instruction=None,
+                )
 
             prompt = (
                 f"Nhiệm vụ cần xác minh hoàn thành: '{task.title}' (Định mức: {task.target_value} {task.unit}).\n"
@@ -117,16 +133,9 @@ def analyze_evidence_with_ai(
                 "- Chấm `ai_confidence` từ 0.0 đến 1.0 và giải thích ngắn gọn bằng tiếng Việt trong `reasoning`."
             )
             response = client.models.generate_content(
-                model=settings.GEMINI_MODEL_VISION,
-                contents=[
-                    types.Part.from_bytes(data=file_bytes, mime_type=mime_type or "image/jpeg"),
-                    prompt,
-                ],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=GeminiVisionOutput,
-                    temperature=0.1,
-                ),
+                model=settings.GROQ_MODEL_VISION if (settings.AI_PROVIDER or "groq").lower() == "groq" else settings.GEMINI_MODEL_VISION,
+                contents=[img_part, prompt],
+                config=gen_cfg,
             )
             raw = GeminiVisionOutput.model_validate_json(response.text)
             try:

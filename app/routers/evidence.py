@@ -16,17 +16,29 @@ router = APIRouter(prefix="/evidence", tags=["6. Evidence & AI Vision"])
 
 @router.post("/upload", response_model=APIResponse)
 async def upload_evidence(
-    task_id: int = Form(...),
+    task_id: str = Form(...),
     evidence_type: str = Form("image"),  # image | document | link | note
     text_or_url: Optional[str] = Form(None),
+    task_title: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    task = session.get(Task, task_id)
-    if not task or task.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhiệm vụ"
+    is_db_task = task_id.strip().isdigit()
+    task = None
+    if is_db_task:
+        task = session.get(Task, int(task_id.strip()))
+        if not task or task.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhiệm vụ"
+            )
+    else:
+        from types import SimpleNamespace
+        task = SimpleNamespace(
+            id=task_id,
+            title=(task_title or "Nhiệm vụ trong ngày").strip(),
+            target_value=1.0,
+            unit="lần",
         )
 
     file_bytes: Optional[bytes] = None
@@ -46,13 +58,14 @@ async def upload_evidence(
         filename = file.filename
         mime_type = file.content_type
 
-        # Chống nộp trùng ảnh trên phạm vi toàn bộ tài khoản user (SHA-256 duplicate check)
-        duplicate = crud.evidence.get_by_user_and_hash(session, current_user.id, file_hash)
-        if duplicate:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Ảnh bằng chứng này đã được sử dụng trước đó (trùng mã băm SHA-256). Vui lòng tải lên bằng chứng mới.",
-            )
+        # Chống nộp trùng ảnh trên phạm vi toàn bộ tài khoản user (chỉ kiểm tra cho DB task)
+        if is_db_task:
+            duplicate = crud.evidence.get_by_user_and_hash(session, current_user.id, file_hash)
+            if duplicate:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Ảnh bằng chứng này đã được sử dụng trước đó (trùng mã băm SHA-256). Vui lòng tải lên bằng chứng mới.",
+                )
 
     analysis = analyze_evidence_with_ai(
         task=task,
@@ -68,6 +81,19 @@ async def upload_evidence(
         is_relevant=analysis.is_relevant,
         is_anomaly_or_blurry=analysis.is_anomaly_or_blurry,
     )
+
+    if not is_db_task:
+        return APIResponse(
+            data={
+                "evidence_id": None,
+                "task_id": task_id,
+                "status": ev_status,
+                "ai_confidence": analysis.ai_confidence,
+                "extracted_data": analysis.extracted_data,
+                "reasoning": analysis.reasoning,
+                "updated_parent_goals_progress": {},
+            }
+        )
 
     ev = Evidence(
         user_id=current_user.id,
