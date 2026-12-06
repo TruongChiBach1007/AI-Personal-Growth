@@ -1327,10 +1327,8 @@ def render_sidebar() -> None:
         st.page_link("pages/Dashboard.py", label="Nhiệm vụ hôm nay", icon="🚀")
         st.page_link("pages/Goal_Hierarchy.py", label="Mục tiêu 4 cấp", icon="🌌")
         st.page_link("pages/AI_Planner.py", label="AI Chuyên gia & Planner", icon="🛸")
-    
         st.page_link("pages/Month_Tracker.py", label="Theo dõi 30 ngày", icon="🌙")
         st.page_link("pages/Life_Audit.py", label="Life Audit", icon="🔭")
-        
 
         st.markdown('<div class="side-divider"></div>', unsafe_allow_html=True)
         st.page_link("pages/Profile.py", label="Hồ sơ & Telegram", icon="👨‍🚀")
@@ -1408,6 +1406,10 @@ def needs_onboarding() -> bool:
 
 def setup_page(enforce_onboarding: bool = True) -> None:
     """Shared setup called at the top of every page."""
+    import os, sys
+    caller_file = os.path.basename(sys._getframe(1).f_globals.get("__file__", ""))
+    if caller_file and caller_file != "AI_Planner.py":
+        st.session_state["_last_page"] = caller_file
     init_app_state()
     if enforce_onboarding and needs_onboarding():
         st.switch_page(ONBOARDING_PAGE)

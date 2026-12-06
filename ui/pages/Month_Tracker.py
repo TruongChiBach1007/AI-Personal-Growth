@@ -513,7 +513,12 @@ def add_task_dialog() -> None:
         min(today.day, calendar.monthrange(st.session_state.cal_year, st.session_state.cal_month)[1]),
     )
     with st.form("add_cal_task_form", clear_on_submit=True):
-        task_title = st.text_input("Tên nhiệm vụ", placeholder="Ví dụ: Bài tập TH3 môn CSDL, Thi LSĐ...")
+        task_title = st.text_input("Tiêu đề nhiệm vụ (Title)", placeholder="Ví dụ: Bài tập TH3 môn CSDL, Thi LSĐ...")
+        task_desc = st.text_area(
+            "Nội dung nhiệm vụ",
+            height=85,
+            placeholder="Chi tiết công việc cần thực hiện...",
+        )
         c_d, c_n = st.columns([1.4, 1])
         with c_d:
             task_date = st.date_input("Ngày thực hiện", value=default_date)
@@ -540,6 +545,7 @@ def add_task_dialog() -> None:
                 "id": f"usr_{len(st.session_state.calendar_tasks) + 1}_{task_date.isoformat()}",
                 "date": task_date.isoformat(),
                 "title": task_title.strip(),
+                "description": task_desc.strip(),
                 "tags": selected_tags or ["Học tập"],
                 "done_count": 0,
                 "total_count": int(total_steps),

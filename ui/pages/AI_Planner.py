@@ -20,49 +20,112 @@ if not require_login():
 
 api = st.session_state.api_client
 
-# ---------- CSS phong cách Claude thống nhất (không nhảy trang) ----------
+# ---------- CSS giao diện Chat kiểu Gemini/Claude + Tin nhắn người dùng căn phải & cố định ----------
 st.markdown(
     """
     <style>
-    .claude-top-badge {
-        display: flex;
-        justify-content: center;
-        margin: 0.2rem 0 1.1rem;
+    /* Tối ưu không gian full màn hình ở giữa 2 thanh sidebar trái và phải */
+    .block-container {
+        padding-top: 1.1rem !important;
+        padding-bottom: 1.2rem !important;
+        padding-right: 312px !important;
+        max-width: 100% !important;
     }
-    .claude-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        padding: 0.3rem 0.9rem;
+    [data-testid="stToolbar"] {
+        right: 304px !important;
+    }
+
+    /* Thanh menu bên phải tách thành sidebar độc lập toàn chiều cao giống thanh menu bên trái */
+    .st-key-ai_right_menu {
+        position: fixed !important;
+        top: 0 !important;
+        right: 0 !important;
+        left: auto !important;
+        bottom: 0 !important;
+        height: 100vh !important;
+        transform: none !important;
+        width: 292px !important;
+        z-index: 999990 !important;
+        background: linear-gradient(180deg, #0c1228 0%, #090e20 100%) !important;
+        border: none !important;
+        border-left: 1px solid rgba(148, 163, 224, 0.22) !important;
+        border-radius: 0 !important;
+        box-shadow: -6px 0 28px rgba(2, 6, 23, 0.55) !important;
+        padding: 1rem 0.9rem 1.25rem !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        display: flex !important;
+        flex-direction: column !important;
+    }
+    .st-key-ai_right_menu::-webkit-scrollbar {
+        width: 5px;
+    }
+    .st-key-ai_right_menu::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 224, 0.25);
         border-radius: 999px;
-        background: rgba(21, 30, 61, 0.85);
-        border: 1px solid rgba(148, 163, 224, 0.28);
-        color: #c8d2f0;
-        font-size: 0.78rem;
-        font-weight: 600;
     }
-    .claude-pill span.accent {
-        color: #7dd3fc;
-        font-weight: 700;
+    .ai-right-menu-shell { display: none; }
+
+    /* Thu gọn nhẹ nút & khoảng cách trong menu phải để vừa khít màn hình không cần lướt */
+    .st-key-ai_right_menu .stButton > button {
+        min-height: 2.02rem !important;
+        padding: 0.2rem 0.65rem !important;
+        font-size: 0.8rem !important;
+        border-radius: 10px !important;
     }
+    .st-key-ai_right_menu div[data-testid="stExpander"] {
+        margin-bottom: 0.25rem !important;
+        border-radius: 12px !important;
+    }
+
+    .rm-brand {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+        font-size: 1rem;
+        font-weight: 800;
+        color: #f8fafc;
+        padding: 0.1rem 0.2rem 0.45rem;
+        border-bottom: 1px solid rgba(148, 163, 224, 0.18);
+        margin-bottom: 0.45rem;
+    }
+    .rm-brand-star {
+        color: #38bdf8;
+        font-size: 1.1rem;
+    }
+    .rm-section-lbl {
+        font-size: 0.64rem;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #8d9bc2;
+        margin: 0.45rem 0.15rem 0.22rem;
+    }
+    .rm-divider {
+        height: 1px;
+        background: rgba(148, 163, 224, 0.18);
+        margin: 0.45rem 0.1rem;
+    }
+
     .claude-hero {
         text-align: center;
-        max-width: 760px;
-        margin: 0.35rem auto 1.25rem;
+        max-width: 680px;
+        margin: 12vh auto 2rem;
     }
     .claude-hero-title {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 0.7rem;
+        gap: 0.65rem;
         flex-wrap: wrap;
         font-family: Georgia, 'Plus Jakarta Sans', 'Be Vietnam Pro', serif;
         font-size: clamp(1.55rem, 2.7vw, 2.2rem);
         font-weight: 600;
         color: #f8fafc;
         letter-spacing: -0.02em;
-        line-height: 1.22;
-        margin-bottom: 0.35rem;
+        line-height: 1.24;
+        margin-bottom: 0.45rem;
     }
     .claude-starburst {
         color: #e07a5f;
@@ -71,29 +134,153 @@ st.markdown(
         filter: drop-shadow(0 0 10px rgba(224, 122, 95, 0.45));
     }
     .claude-hero-sub {
-        font-size: 0.88rem;
+        font-size: 0.9rem;
         color: #94a3b8;
+        line-height: 1.55;
     }
-    /* Khung chat chính kiểu Claude */
-    [data-testid="stVerticalBlockBorderWrapper"]:has(.claude-chat-shell) {
-        background: rgba(16, 23, 47, 0.9) !important;
-        border: 1px solid rgba(148, 163, 224, 0.26) !important;
-        border-radius: 22px !important;
-        box-shadow: 0 14px 36px rgba(3, 7, 24, 0.52) !important;
-        padding: 1rem 1.25rem !important;
-    }
-    .claude-chat-shell { display: none; }
-    .claude-mode-chip {
+    .chat-active-pill {
         display: inline-flex;
         align-items: center;
-        gap: 0.35rem;
-        padding: 0.2rem 0.65rem;
+        gap: 0.45rem;
+        padding: 0.24rem 0.75rem;
         border-radius: 999px;
         background: rgba(139, 92, 246, 0.16);
         border: 1px solid rgba(167, 139, 250, 0.35);
         color: #ddd6fe;
-        font-size: 0.73rem;
+        font-size: 0.75rem;
         font-weight: 650;
+        margin-bottom: 0.55rem;
+    }
+
+    /* Giữ cố định khung nhập chat ở đáy màn hình, căn trái theo vùng chat */
+    [data-testid="stBottom"] {
+        background: linear-gradient(180deg, rgba(7, 11, 26, 0) 0%, rgba(7, 11, 26, 0.92) 32%, #070b1a 100%) !important;
+        padding-top: 0.75rem !important;
+        padding-bottom: 0.65rem !important;
+        padding-right: 312px !important;
+    }
+    [data-testid="stBottomBlockContainer"] {
+        background: transparent !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+    }
+    [data-testid="stChatInput"] {
+        background: rgba(16, 23, 47, 0.96) !important;
+        border: 1px solid rgba(167, 139, 250, 0.42) !important;
+        border-radius: 18px !important;
+        box-shadow: 0 10px 28px rgba(3, 7, 24, 0.65) !important;
+    }
+    @media (max-width: 1000px) {
+        .block-container { padding-right: 1rem !important; }
+        [data-testid="stBottom"] { padding-right: 1rem !important; }
+        [data-testid="stToolbar"] { right: 1.4rem !important; }
+        .st-key-ai_right_menu {
+            position: static !important;
+            width: 100% !important;
+            height: auto !important;
+        }
+    }
+
+    /* Bong bóng tin nhắn người dùng lệch sang phải trong luồng chat */
+    .user-msg-row {
+        display: flex;
+        justify-content: flex-end;
+        align-items: flex-end;
+        gap: 0.5rem;
+        margin: 0.55rem 0 0.8rem;
+    }
+    .user-msg-bubble {
+        max-width: 78%;
+        background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+        border: 1px solid rgba(196, 181, 253, 0.35);
+        color: #ffffff;
+        padding: 0.65rem 1rem;
+        border-radius: 18px 18px 4px 18px;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        box-shadow: 0 4px 14px rgba(79, 70, 229, 0.25);
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+    .user-msg-avatar {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: rgba(56, 189, 248, 0.22);
+        border: 1px solid rgba(56, 189, 248, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.9rem;
+        flex-shrink: 0;
+    }
+
+    /* ---------------- Interactive Cosmic Quiz ---------------- */
+    .st-key-cosmic_quiz_card {
+        background: linear-gradient(145deg, rgba(16, 23, 47, 0.96) 0%, rgba(28, 22, 66, 0.94) 100%) !important;
+        border: 1px solid rgba(167, 139, 250, 0.42) !important;
+        border-radius: 22px !important;
+        padding: 1.25rem 1.45rem !important;
+        box-shadow: 0 14px 34px rgba(3, 7, 24, 0.55), 0 0 22px rgba(139, 92, 246, 0.14) !important;
+        margin: 0.75rem 0 1rem !important;
+    }
+    .quiz-top-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0.55rem;
+    }
+    .quiz-step-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0.22rem 0.72rem;
+        border-radius: 999px;
+        background: rgba(56, 189, 248, 0.16);
+        border: 1px solid rgba(56, 189, 248, 0.4);
+        color: #7dd3fc;
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+    .quiz-pct-lbl {
+        font-size: 0.76rem;
+        font-weight: 800;
+        color: #c4b5fd;
+    }
+    .quiz-track {
+        width: 100%;
+        height: 7px;
+        border-radius: 999px;
+        background: rgba(148, 163, 224, 0.18);
+        overflow: hidden;
+        margin-bottom: 1.05rem;
+    }
+    .quiz-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #38bdf8 0%, #8b5cf6 55%, #f472b6 100%);
+        box-shadow: 0 0 10px rgba(139, 92, 246, 0.55);
+        transition: width 0.25s ease;
+    }
+    .quiz-question {
+        font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+        font-size: 1.12rem;
+        font-weight: 800;
+        color: #f8fafc;
+        line-height: 1.42;
+        margin-bottom: 0.85rem;
+    }
+    .st-key-cosmic_quiz_card .stButton > button {
+        text-align: left !important;
+        justify-content: flex-start !important;
+        border-radius: 14px !important;
+        padding: 0.65rem 0.95rem !important;
+        min-height: 2.85rem !important;
+        font-size: 0.88rem !important;
+        font-weight: 650 !important;
     }
     </style>
     """,
@@ -102,9 +289,11 @@ st.markdown(
 
 # ---------- Khởi tạo Session State ----------
 st.session_state.setdefault("selected_pillar_id", None)
-st.session_state.setdefault("has_picked_pillar", False)
+st.session_state.setdefault("chat_mode", "free")  # "free" (Chat tự do) hoặc "pillar" (4 trụ cột)
+st.session_state.setdefault("survey_requested_for_sid", None)
 st.session_state.setdefault("expert_sessions_by_pillar", {})
 st.session_state.setdefault("expert_session_cache", {})
+st.session_state.setdefault("free_chat_session_id", None)
 st.session_state.setdefault("pending_quick_message", None)
 st.session_state.setdefault("force_plan_next", False)
 st.session_state.setdefault("pending_lock_goal_id", None)
@@ -144,7 +333,35 @@ if st.session_state.selected_pillar_id not in persona_map:
     st.session_state.selected_pillar_id = focus_candidate
 
 
-def ensure_active_session(pillar_id: int) -> dict:
+def start_fresh_free_chat() -> dict:
+    """Tạo cuộc trò chuyện mới ở trạng thái Chat tự do."""
+    base_pid = personas[0]["pillar_id"]
+    fresh = api.create_expert_session(pillar_id=base_pid, title="Chat tự do")
+    new_sid = fresh["session_id"]
+    st.session_state.chat_mode = "free"
+    st.session_state.selected_pillar_id = base_pid
+    st.session_state.free_chat_session_id = new_sid
+    st.session_state.expert_session_cache[new_sid] = fresh
+    st.session_state.survey_requested_for_sid = None
+    st.session_state.pending_quick_message = None
+    st.session_state.force_plan_next = False
+    return fresh
+
+
+# Mỗi lần điều hướng vào trang AI Chuyên gia & Planner từ trang khác -> tự tạo cuộc trò chuyện mới ở chế độ Chat tự do
+if st.session_state.get("_last_page") != "AI_Planner.py":
+    st.session_state["_last_page"] = "AI_Planner.py"
+    start_fresh_free_chat()
+
+
+def ensure_active_session() -> dict:
+    if st.session_state.chat_mode == "free":
+        sid = st.session_state.free_chat_session_id
+        if sid and sid in st.session_state.expert_session_cache:
+            return st.session_state.expert_session_cache[sid]
+        return start_fresh_free_chat()
+
+    pillar_id = st.session_state.selected_pillar_id
     sid = st.session_state.expert_sessions_by_pillar.get(pillar_id)
     if sid and sid in st.session_state.expert_session_cache:
         return st.session_state.expert_session_cache[sid]
@@ -171,7 +388,7 @@ def ensure_active_session(pillar_id: int) -> dict:
 
 
 def _fallback_survey_for_pillar(pillar_name: str) -> list:
-    """Bảng khảo sát dự phòng nếu API (hoặc Mock API) chưa trả sẵn discovery_form."""
+    """Bảng khảo sát chỉ dùng khi người dùng bấm chọn 1 trong 4 trụ cột."""
     return [
         {
             "question": f"1. Mục tiêu cụ thể bạn muốn đạt được trong lĩnh vực {pillar_name} là gì?",
@@ -203,263 +420,398 @@ def _fallback_survey_for_pillar(pillar_name: str) -> list:
     ]
 
 
+is_free_mode = st.session_state.chat_mode == "free"
 active_pillar_id: int = st.session_state.selected_pillar_id
 active_persona = persona_map[active_pillar_id]
 snap = active_persona.get("user_snapshot") or {}
 
 sources = api.get_knowledge_sources(pillar_id=active_pillar_id)
-session_data = ensure_active_session(active_pillar_id)
+session_data = ensure_active_session()
 current_sid = session_data["session_id"]
 messages = session_data.get("messages") or []
+user_messages = [m for m in messages if m.get("role") == "user"]
+user_turns_cnt = len(user_messages)
 
 # ==============================================================================
-# BỐ CỤC DUY NHẤT PHONG CÁCH CLAUDE (TRÁI: CHAT CLAUDE + KHẢO SÁT · PHẢI: TÀI LIỆU NOTEBOOK)
+# BỐ CỤC CHÍNH: TRÁI (KHUNG CHAT CỐ ĐỊNH LỆNH HỎI) · PHẢI (MENU: CHAT MỚI, CHAT TỰ DO, 4 TRỤ CỘT, LỊCH SỬ CHAT)
 # ==============================================================================
-col_claude, col_notebook = st.columns([2.05, 0.95], gap="large")
+col_chat = st.container()
+with col_chat:
+        if is_free_mode:
+            st.markdown(
+                '<div class="chat-active-pill">💬 Chat tự do · Trò chuyện trực tiếp cùng AI</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                f'<div class="chat-active-pill">✹ {escape(active_persona["icon"])} {escape(active_persona["pillar_name"])}'
+                f' · {escape(active_persona.get("expert_title", ""))}</div>',
+                unsafe_allow_html=True,
+            )
 
-with col_claude:
-    # Header kiểu Claude luôn cố định ở trên
-    st.markdown(
-        '<div class="claude-top-badge">'
-        '<div class="claude-pill">AI Personal OS · <span class="accent">Chuyên gia & Planner</span></div>'
-        '</div>'
-        '<div class="claude-hero">'
-        '  <div class="claude-hero-title">'
-        '    <span class="claude-starburst">✹</span>'
-        '    <span>Bạn muốn tạo mục tiêu trong lĩnh vực gì?</span>'
-        '  </div>'
-        '  <div class="claude-hero-sub">'
-        '    Chọn 1 trong 4 trụ cột bên dưới để AI gửi khảo sát ngay, hoặc trò chuyện trực tiếp như trên Claude.'
-        '  </div>'
-        '</div>',
-        unsafe_allow_html=True,
-    )
-
-    # Dải 4 nút trụ cột kiểu pill của Claude (giữ nguyên tại chỗ khi bấm chọn)
-    four_pillars = personas[:4]
-    p_cols = st.columns(len(four_pillars), gap="small")
-    for col, p_item in zip(p_cols, four_pillars):
-        pid = p_item["pillar_id"]
-        is_selected = st.session_state.has_picked_pillar and (pid == active_pillar_id)
-        with col:
-            if st.button(
-                f"{p_item['icon']} {p_item['pillar_name']}",
-                key=f"claude_pick_{pid}",
-                type="primary" if is_selected else "secondary",
-                use_container_width=True,
-                help=p_item.get("expert_title", ""),
-            ):
-                fresh = api.create_expert_session(pillar_id=pid)
-                st.session_state.selected_pillar_id = pid
-                st.session_state.has_picked_pillar = True
-                st.session_state.expert_sessions_by_pillar[pid] = fresh["session_id"]
-                st.session_state.expert_session_cache[fresh["session_id"]] = fresh
-                st.session_state.pending_quick_message = (
-                    f"Tôi muốn tạo mục tiêu trong lĩnh vực {p_item['pillar_name']}. "
-                    "Hãy gửi bảng khảo sát để thiết kế lộ trình cho tôi."
-                )
-                st.rerun()
-
-    st.markdown("<div style='height:0.55rem'></div>", unsafe_allow_html=True)
-
-    # Khung hội thoại Claude thống nhất ngay bên dưới 4 nút trụ cột
-    with st.container(border=True):
-        st.markdown('<span class="claude-chat-shell"></span>', unsafe_allow_html=True)
-        bar_l, bar_r = st.columns([2.5, 1], vertical_alignment="center")
-        with bar_l:
-            if st.session_state.has_picked_pillar:
-                st.markdown(
-                    f'<span class="claude-mode-chip">💬 {escape(active_persona["icon"])} {escape(active_persona["pillar_name"])} · {escape(active_persona.get("expert_title", ""))}</span>',
-                    unsafe_allow_html=True,
-                )
-            else:
-                st.markdown(
-                    '<span class="claude-mode-chip">💬 Chat cùng AI Chuyên gia</span>',
-                    unsafe_allow_html=True,
-                )
-        with bar_r:
-            if st.button("➕ Cuộc trò chuyện mới", use_container_width=True, key=f"reset_chat_{active_pillar_id}"):
-                fresh = api.create_expert_session(pillar_id=active_pillar_id)
-                st.session_state.expert_sessions_by_pillar[active_pillar_id] = fresh["session_id"]
-                st.session_state.expert_session_cache[fresh["session_id"]] = fresh
-                st.session_state.has_picked_pillar = False
-                st.rerun()
-
-        # Chỉ hiển thị luồng hội thoại sau khi người dùng đã chọn lĩnh vực hoặc đã có tin nhắn trao đổi
-        user_turns_cnt = len([m for m in messages if m.get("role") == "user"])
-        if st.session_state.has_picked_pillar or user_turns_cnt > 0:
-            chat_stream = st.container(height=390, border=False)
+        # Khi cuộc trò chuyện mới bắt đầu -> hiện màn chào gọn gàng
+        if user_turns_cnt == 0 and st.session_state.survey_requested_for_sid == current_sid:
+            pass
+        elif user_turns_cnt == 0:
+            st.markdown(
+                """
+                <div class="claude-hero">
+                    <div class="claude-hero-title">
+                        <span class="claude-starburst">✹</span>
+                        <span>Tôi có thể giúp gì cho bạn hôm nay?</span>
+                    </div>
+                    <div class="claude-hero-sub">
+                        Bạn đang ở chế độ <b>Chat tự do</b>. Hãy nhắn trực tiếp bên dưới, hoặc chọn 1 trong <b>4 trụ cột</b> ở menu bên phải để AI gửi khảo sát lập mục tiêu.
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        else:
+            # Vùng cuộn riêng cho nội dung trả lời của AI & lịch sử hội thoại
+            chat_stream = st.container(border=False)
             with chat_stream:
                 for msg in messages:
                     is_user = msg.get("role") == "user"
-                    avatar_icon = "👨‍🚀" if is_user else active_persona.get("icon", "✨")
-                    with st.chat_message(msg.get("role", "assistant"), avatar=avatar_icon):
-                        st.markdown(msg.get("content", ""))
-                        citations = msg.get("citations") or []
-                        if citations and not is_user:
-                            cite_html = "".join(
-                                f'<div class="citation-box">'
-                                f'<b>📖 Nguồn: {escape(str(c.get("source_title", "")))}</b> · <i>{escape(str(c.get("locator", "")))}</i><br/>'
-                                f'<span>“{escape(str(c.get("snippet", "")))}”</span></div>'
-                                for c in citations[:3]
-                            )
-                            st.markdown(cite_html, unsafe_allow_html=True)
+                    if is_user:
+                        # Lệnh người dùng hỏi lệch sang bên phải như Gemini / Claude / ChatGPT
+                        safe_u = escape(str(msg.get("content", "")))
+                        st.markdown(
+                            f'<div class="user-msg-row">'
+                            f'  <div class="user-msg-bubble">{safe_u}</div>'
+                            f'  <div class="user-msg-avatar">👨‍🚀</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        ai_avatar = "✨" if is_free_mode else active_persona.get("icon", "✨")
+                        with st.chat_message("assistant", avatar=ai_avatar):
+                            st.markdown(msg.get("content", ""))
+                            citations = msg.get("citations") or []
+                            if citations:
+                                cite_html = "".join(
+                                    f'<div class="citation-box">'
+                                    f'<b>📖 Nguồn: {escape(str(c.get("source_title", "")))}</b> · <i>{escape(str(c.get("locator", "")))}</i><br/>'
+                                    f'<span>“{escape(str(c.get("snippet", "")))}”</span></div>'
+                                    for c in citations[:3]
+                                )
+                                st.markdown(cite_html, unsafe_allow_html=True)
 
+        discovery_form = []
+        # Hiển thị Quiz tương tác ngay khi chọn 1 trong 4 trụ cột hoặc khi AI trả về discovery_form
+        if not is_free_mode:
             latest_assistant = next((m for m in reversed(messages) if m.get("role") == "assistant"), {})
             discovery_form = latest_assistant.get("discovery_form") or []
-            if not discovery_form and user_turns_cnt >= 1 and not session_data.get("latest_draft"):
+            if st.session_state.survey_requested_for_sid == current_sid and not discovery_form:
                 discovery_form = _fallback_survey_for_pillar(active_persona["pillar_name"])
+            if session_data.get("latest_draft") and st.session_state.survey_requested_for_sid != current_sid:
+                discovery_form = []
 
-            # Bảng khảo sát hiện ngay trong cùng luồng chat Claude
-            if discovery_form and not session_data.get("latest_draft"):
-                with st.container(border=True):
-                    st.markdown("#### 📋 Khảo sát nhanh để AI thiết kế lộ trình sát nhất cho bạn")
-                    st.caption("Chọn gợi ý phù hợp hoặc nhập chi tiết của bạn, rồi bấm gửi để AI tạo bản đề xuất.")
-                    with st.form(f"discovery_survey_form_{current_sid}_{len(messages)}"):
-                        compiled_pairs = []
-                        for q_idx, q_item in enumerate(discovery_form):
-                            q_text = q_item.get("question", f"Câu hỏi {q_idx + 1}")
-                            opts = q_item.get("suggested_options") or []
-                            st.markdown(f"**{q_text}**")
-                            picked_opt = ""
-                            if opts:
-                                choice_list = opts + ["✍️ Tự nhập chi tiết bên dưới"]
-                                picked_opt = st.radio(
-                                    q_text,
-                                    options=choice_list,
-                                    index=0,
-                                    label_visibility="collapsed",
-                                    key=f"disc_opt_{current_sid}_{len(messages)}_{q_idx}",
-                                )
-                            custom_detail = st.text_input(
-                                "Chi tiết cụ thể của bạn (tùy chọn bổ sung)",
-                                placeholder=q_item.get("placeholder", "Nhập thêm con số/môn học/lịch trình cụ thể nếu muốn..."),
-                                key=f"disc_txt_{current_sid}_{len(messages)}_{q_idx}",
-                            )
-                            compiled_pairs.append((q_text, picked_opt, custom_detail))
+            if discovery_form:
+                quiz_id = f"quiz_{current_sid}_{len(messages)}"
+                quiz_store = st.session_state.setdefault("cosmic_quiz_store", {})
+                if quiz_id not in quiz_store:
+                    quiz_store[quiz_id] = {
+                        "step": 0,
+                        "answers": {},
+                        "details": {},
+                        "extra_wish": "",
+                    }
+                q_state = quiz_store[quiz_id]
+                total_q = len(discovery_form)
+                step = max(0, min(int(q_state["step"]), total_q - 1))
+                q_state["step"] = step
+                q_item = discovery_form[step]
+                q_text = str(q_item.get("question") or f"Câu hỏi {step + 1}")
+                opts = list(q_item.get("suggested_options") or [])
+                pct = int(round(((step + 1) / total_q) * 100))
 
-                        extra_wish = st.text_input(
+                with st.container(key="cosmic_quiz_card", border=True):
+                    st.markdown(
+                        f'<div class="quiz-top-bar">'
+                        f'  <span class="quiz-step-pill">✨ QUIZ ĐỊNH HƯỚNG · CÂU {step + 1}/{total_q}</span>'
+                        f'  <span class="quiz-pct-lbl">{pct}%</span>'
+                        f'</div>'
+                        f'<div class="quiz-track"><div class="quiz-fill" style="width:{pct}%"></div></div>'
+                        f'<div class="quiz-question">{escape(q_text)}</div>',
+                        unsafe_allow_html=True,
+                    )
+
+                    letters = ["A", "B", "C", "D", "E", "F"]
+                    current_choice = q_state["answers"].get(step, "")
+                    for o_idx, opt_txt in enumerate(opts):
+                        badge = letters[o_idx] if o_idx < len(letters) else str(o_idx + 1)
+                        is_picked = current_choice == opt_txt
+                        prefix = f"✓ [{badge}] " if is_picked else f"[{badge}] "
+                        if st.button(
+                            f"{prefix}{opt_txt}",
+                            key=f"{quiz_id}_opt_{step}_{o_idx}",
+                            type="primary" if is_picked else "secondary",
+                            use_container_width=True,
+                        ):
+                            q_state["answers"][step] = opt_txt
+                            if step < total_q - 1:
+                                q_state["step"] = step + 1
+                            st.rerun()
+
+                    detail_val = st.text_input(
+                        "Hoặc nhập thêm chi tiết riêng của bạn (tùy chọn)",
+                        value=q_state["details"].get(step, ""),
+                        placeholder=q_item.get("placeholder", "Nhập thêm con số/môn học/lịch trình cụ thể nếu muốn..."),
+                        key=f"{quiz_id}_det_{step}",
+                    )
+                    q_state["details"][step] = detail_val
+
+                    if step == total_q - 1:
+                        wish_val = st.text_input(
                             "Yêu cầu riêng thêm cho AI (không bắt buộc)",
+                            value=q_state.get("extra_wish", ""),
                             placeholder="VD: Muốn học theo Pomodoro, ưu tiên buổi tối, không xếp lịch tối Thứ 6...",
+                            key=f"{quiz_id}_wish",
                         )
-                        submit_discovery = st.form_submit_button(
-                            "🚀 Gửi khảo sát & Tạo Bản đề xuất Kế hoạch chi tiết",
-                            type="primary",
-                            width="stretch",
+                        q_state["extra_wish"] = wish_val
+
+                    st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
+                    nav_prev, nav_mid, nav_next = st.columns([1.1, 1.4, 1.6], vertical_alignment="center")
+                    with nav_prev:
+                        if step > 0:
+                            if st.button("← Câu trước", key=f"{quiz_id}_prev_{step}", use_container_width=True):
+                                q_state["step"] = step - 1
+                                st.rerun()
+                    with nav_mid:
+                        answered_cnt = sum(
+                            1 for i in range(total_q)
+                            if (q_state["answers"].get(i) or q_state["details"].get(i, "").strip())
                         )
+                        st.caption(f"Đã trả lời {answered_cnt}/{total_q} câu")
+                    with nav_next:
+                        if step < total_q - 1:
+                            if st.button("Câu tiếp theo →", type="primary", key=f"{quiz_id}_next_{step}", use_container_width=True):
+                                q_state["step"] = step + 1
+                                st.rerun()
+                        else:
+                            if st.button("🚀 Hoàn tất Quiz & Tạo Kế hoạch", type="primary", key=f"{quiz_id}_submit", use_container_width=True):
+                                lines = ["Kết quả Quiz định hướng mục tiêu của mình:"]
+                                for i, item_q in enumerate(discovery_form):
+                                    qt = item_q.get("question", f"Câu hỏi {i + 1}")
+                                    p_opt = str(q_state["answers"].get(i) or "").strip()
+                                    c_det = str(q_state["details"].get(i) or "").strip()
+                                    ans_val = (
+                                        f"{p_opt} ({c_det})" if (p_opt and c_det)
+                                        else (c_det or p_opt or "Theo gợi ý tối ưu của chuyên gia")
+                                    )
+                                    lines.append(f"- {qt} -> {ans_val}")
+                                if str(q_state.get("extra_wish") or "").strip():
+                                    lines.append(f"- Yêu cầu thêm: {q_state['extra_wish'].strip()}")
+                                quiz_store.pop(quiz_id, None)
+                                st.session_state.survey_requested_for_sid = None
+                                st.session_state.pending_quick_message = "\n".join(lines)
+                                st.session_state.force_plan_next = True
+                                st.rerun()
 
-                    if submit_discovery:
-                        lines = ["Thông tin hiện tại của mình cho mục tiêu này:"]
-                        for q_text, p_opt, c_det in compiled_pairs:
-                            clean_det = c_det.strip()
-                            clean_opt = "" if "Tự nhập" in p_opt else p_opt.strip()
-                            ans_val = f"{clean_opt} ({clean_det})" if (clean_opt and clean_det) else (clean_det or clean_opt or "Theo gợi ý tối ưu của chuyên gia")
-                            lines.append(f"- {q_text} -> {ans_val}")
-                        if extra_wish.strip():
-                            lines.append(f"- Yêu cầu thêm: {extra_wish.strip()}")
-                        st.session_state.pending_quick_message = "\n".join(lines)
-                        st.session_state.force_plan_next = True
-                        st.rerun()
 
-        # Ô chat giống Claude nằm cố định ở đáy khung
-        typed_msg = st.chat_input(
-            "Tôi có thể giúp gì cho mục tiêu của bạn hôm nay?",
-            key=f"claude_like_input_{active_pillar_id}",
-            submit_mode="disable",
-        )
 
-        if user_turns_cnt > 0 and not session_data.get("latest_draft"):
-            if st.button("✨ Lên Bản đề xuất Kế hoạch chi tiết ngay", type="primary", width="stretch"):
-                st.session_state.pending_quick_message = "Hãy tổng hợp thành Bản đề xuất Kế hoạch cá nhân hóa chi tiết từng Tháng → Tuần → Ngày cho mình xem trước nhé!"
+        if user_turns_cnt > 0 and not session_data.get("latest_draft") and not discovery_form:
+            if st.button("🎯 Chuyển kế hoạch này thành Mục tiêu 4 cấp để lưu", type="primary", key=f"btn_gen_draft_{current_sid}"):
+                st.session_state.pending_quick_message = "Hãy tổng hợp kế hoạch trên thành Bản đề xuất chi tiết Tháng → Tuần → Ngày để mình lưu vào Mục tiêu 4 cấp."
                 st.session_state.force_plan_next = True
                 st.rerun()
 
-# === CỘT PHẢI: TÀI LIỆU NOTEBOOK & KHUNG THỜI GIAN MẶC ĐỊNH (LUÔN HIỂN THỊ CỐ ĐỊNH) ===
-with col_notebook:
-    with st.container(border=True):
-        active_src_cnt = len([s for s in sources if s.get("is_active")])
-        st.markdown(f"### 📚 Tài liệu Notebook ({active_src_cnt}/{len(sources)})")
-        st.caption("Gắn link YouTube, PDF, DOCX hoặc bài viết để AI cá nhân hóa sát nội dung tài liệu.")
+# ==============================================================================
+# MENU BÊN PHẢI: CUỘC TRÒ CHUYỆN MỚI · CHAT TỰ DO · 4 TRỤ CỘT · LỊCH SỬ CHAT · NOTEBOOK
+# ==============================================================================
+with st.container(key="ai_right_menu", border=True):
+        st.markdown('<span class="ai-right-menu-shell"></span>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="rm-brand"><span class="rm-brand-star">✦</span><span>AI Planner</span></div>',
+            unsafe_allow_html=True,
+        )
 
-        t_link, t_file, t_note = st.tabs(["🔗 Link", "📄 File", "📝 Ghi chú"])
-        with t_link:
-            with st.form(f"side_link_form_{active_pillar_id}", clear_on_submit=True):
-                link_url = st.text_input("Link YouTube / Web", placeholder="https://youtube.com/watch?v=...")
-                link_note = st.text_input("Lưu ý (tùy chọn)", placeholder="VD: Áp dụng phương pháp ở phút thứ 4")
-                if st.form_submit_button("Thêm nguồn", type="primary", width="stretch"):
-                    if len(link_url.strip()) >= 6:
-                        stype = "youtube" if ("youtube.com" in link_url.lower() or "youtu.be" in link_url.lower()) else "web"
-                        with st.spinner("Đang đọc nguồn…"):
+        # 1. Cuộc trò chuyện mới (mặc định mở Chat tự do)
+        if st.button("✏️ Cuộc trò chuyện mới", use_container_width=True, key="rm_new_chat"):
+            start_fresh_free_chat()
+            st.rerun()
+
+        # 2. Chế độ Chat tự do
+        st.markdown('<div class="rm-section-lbl">Chế độ trò chuyện</div>', unsafe_allow_html=True)
+        if st.button(
+            "💬 Chat tự do",
+            key="rm_mode_free",
+            type="primary" if is_free_mode else "secondary",
+            use_container_width=True,
+            help="Hỏi đáp tự do với AI, không bật form khảo sát",
+        ):
+            start_fresh_free_chat()
+            st.rerun()
+
+        # 3. 4 Trụ cột (bấm để chọn lĩnh vực & mở khảo sát lập mục tiêu)
+        st.markdown('<div class="rm-section-lbl">4 Trụ cột (Tạo mục tiêu)</div>', unsafe_allow_html=True)
+        for p_item in personas[:4]:
+            pid = p_item["pillar_id"]
+            is_active_p = (not is_free_mode) and (pid == active_pillar_id)
+            if st.button(
+                f"{p_item['icon']} {p_item['pillar_name']}",
+                key=f"rm_pillar_{pid}",
+                type="primary" if is_active_p else "secondary",
+                use_container_width=True,
+                help=f"Bắt đầu khảo sát mục tiêu {p_item['pillar_name']}",
+            ):
+                fresh = api.create_expert_session(pillar_id=pid)
+                new_sid = fresh["session_id"]
+                st.session_state.chat_mode = "pillar"
+                st.session_state.selected_pillar_id = pid
+                st.session_state.expert_sessions_by_pillar[pid] = new_sid
+                st.session_state.expert_session_cache[new_sid] = fresh
+                st.session_state.survey_requested_for_sid = new_sid
+                st.session_state.pending_quick_message = None
+                st.rerun()
+
+        st.markdown('<div class="rm-divider"></div>', unsafe_allow_html=True)
+
+        # 5. Tài liệu Notebook & Khung thời gian mặc định
+        active_src_cnt = len([s for s in sources if s.get("is_active")])
+        with st.expander(f"📚 Tài liệu Notebook ({active_src_cnt}/{len(sources)})", expanded=False):
+            st.caption("Gắn link YouTube, PDF, DOCX hoặc ghi chú cho AI.")
+            t_link, t_file, t_note = st.tabs(["🔗 Link", "📄 File", "📝 Ghi chú"])
+            with t_link:
+                with st.form(f"side_link_form_{active_pillar_id}", clear_on_submit=True):
+                    link_url = st.text_input("Link YouTube / Web", placeholder="https://youtube.com/watch?v=...")
+                    link_note = st.text_input("Lưu ý (tùy chọn)", placeholder="VD: Áp dụng phương pháp ở phút thứ 4")
+                    if st.form_submit_button("Thêm nguồn", type="primary", width="stretch"):
+                        if len(link_url.strip()) >= 6:
+                            stype = "youtube" if ("youtube.com" in link_url.lower() or "youtu.be" in link_url.lower()) else "web"
+                            with st.spinner("Đang đọc nguồn…"):
+                                try:
+                                    api.add_knowledge_link(
+                                        {
+                                            "pillar_id": active_pillar_id,
+                                            "source_type": stype,
+                                            "url_or_title": link_url.strip(),
+                                            "raw_text": link_note.strip() or None,
+                                        }
+                                    )
+                                except Exception as exc:
+                                    st.error(f"Lỗi đọc nguồn: {exc}")
+                                else:
+                                    st.rerun()
+
+            with t_file:
+                up_doc = st.file_uploader(
+                    "Tải PDF, DOCX, TXT, MD",
+                    type=["pdf", "docx", "doc", "txt", "md", "csv"],
+                    key=f"side_doc_{active_pillar_id}",
+                )
+                if up_doc is not None:
+                    if st.button(f"📥 Phân tích '{up_doc.name[:20]}'", type="primary", width="stretch"):
+                        with st.spinner("AI đang đọc tài liệu…"):
                             try:
-                                api.add_knowledge_link(
-                                    {
-                                        "pillar_id": active_pillar_id,
-                                        "source_type": stype,
-                                        "url_or_title": link_url.strip(),
-                                        "raw_text": link_note.strip() or None,
-                                    }
-                                )
+                                api.upload_knowledge_file(active_pillar_id, up_doc)
                             except Exception as exc:
-                                st.error(f"Lỗi đọc nguồn: {exc}")
+                                st.error(f"Lỗi tải file: {exc}")
                             else:
                                 st.rerun()
 
-        with t_file:
-            up_doc = st.file_uploader(
-                "Tải PDF, DOCX, TXT, MD",
-                type=["pdf", "docx", "doc", "txt", "md", "csv"],
-                key=f"side_doc_{active_pillar_id}",
-            )
-            if up_doc is not None:
-                if st.button(f"📥 Phân tích '{up_doc.name[:22]}'", type="primary", width="stretch"):
-                    with st.spinner("AI đang đọc tài liệu…"):
-                        try:
-                            api.upload_knowledge_file(active_pillar_id, up_doc)
-                        except Exception as exc:
-                            st.error(f"Lỗi tải file: {exc}")
-                        else:
+            with t_note:
+                with st.form(f"side_note_form_{active_pillar_id}", clear_on_submit=True):
+                    n_title = st.text_input("Tiêu đề", placeholder="VD: Đề cương môn Cấu trúc dữ liệu")
+                    n_body = st.text_area("Nội dung", height=80, placeholder="Dán đề cương, giáo án...")
+                    if st.form_submit_button("Lưu ghi chú", width="stretch"):
+                        if len(n_title.strip()) >= 2 and len(n_body.strip()) >= 10:
+                            api.add_knowledge_link(
+                                {
+                                    "pillar_id": active_pillar_id,
+                                    "source_type": "text",
+                                    "url_or_title": n_title.strip(),
+                                    "raw_text": n_body.strip(),
+                                }
+                            )
                             st.rerun()
 
-        with t_note:
-            with st.form(f"side_note_form_{active_pillar_id}", clear_on_submit=True):
-                n_title = st.text_input("Tiêu đề", placeholder="VD: Đề cương môn Cấu trúc dữ liệu")
-                n_body = st.text_area("Nội dung", height=85, placeholder="Dán đề cương, giáo án hoặc điều kiện học bổng...")
-                if st.form_submit_button("Lưu ghi chú", width="stretch"):
-                    if len(n_title.strip()) >= 2 and len(n_body.strip()) >= 10:
-                        api.add_knowledge_link(
-                            {
-                                "pillar_id": active_pillar_id,
-                                "source_type": "text",
-                                "url_or_title": n_title.strip(),
-                                "raw_text": n_body.strip(),
-                            }
-                        )
+            for src in sources:
+                sid_src = src["id"]
+                sc1, sc2, sc3 = st.columns([0.18, 0.64, 0.18], vertical_alignment="center")
+                chk = sc1.checkbox("Bật", value=bool(src.get("is_active", True)), key=f"chk_s_{sid_src}", label_visibility="collapsed")
+                if chk != bool(src.get("is_active", True)):
+                    api.toggle_knowledge_source(sid_src, chk)
+                    st.rerun()
+                sc2.markdown(
+                    f'<span class="source-type-pill">{escape(str(src.get("source_type", "DOC")).upper())}</span>'
+                    f'<span style="font-size:.78rem;font-weight:700">{escape(str(src.get("title", ""))[:32])}</span>',
+                    unsafe_allow_html=True,
+                )
+                if sc3.button("✕", key=f"del_s_{sid_src}"):
+                    api.delete_knowledge_source(sid_src)
+                    st.rerun()
+
+        with st.expander("⚙️ Khung thời gian mặc định", expanded=False):
+            st.session_state.plan_start_date = st.date_input("Ngày bắt đầu", value=st.session_state.plan_start_date)
+            st.session_state.plan_deadline_date = st.date_input("Hạn hoàn thành", value=st.session_state.plan_deadline_date)
+            st.session_state.plan_is_hard_habit = st.checkbox(
+                "📌 Ưu tiên ghim làm Hard Habit",
+                value=bool(st.session_state.plan_is_hard_habit or snap.get("audit_priority") == "focus"),
+            )
+
+        st.markdown('<div class="rm-divider"></div>', unsafe_allow_html=True)
+
+        # 4. Lịch sử chat
+        st.markdown('<div class="rm-section-lbl">Lịch sử chat</div>', unsafe_allow_html=True)
+        try:
+            history_sessions = api.get_expert_sessions(pillar_id=None if is_free_mode else active_pillar_id) or []
+        except Exception:
+            history_sessions = []
+
+        if not history_sessions:
+            st.caption("Chưa có cuộc trò chuyện nào.")
+        else:
+            for h_sess in history_sessions[:5]:
+                h_sid = h_sess.get("id") or h_sess.get("session_id")
+                h_title = str(h_sess.get("title") or f"Phiên #{h_sid}").strip()
+                if len(h_title) > 26:
+                    h_title = h_title[:24].rstrip() + "…"
+                is_curr = h_sid == current_sid
+                hc1, hc2 = st.columns([4.4, 1.0], vertical_alignment="center")
+                with hc1:
+                    if st.button(
+                        f"{'● ' if is_curr else ''}{h_title}",
+                        key=f"hist_open_{h_sid}",
+                        type="primary" if is_curr else "secondary",
+                        use_container_width=True,
+                    ):
+                        try:
+                            detail = api.get_expert_session_detail(h_sid)
+                            st.session_state.expert_session_cache[h_sid] = detail
+                            if str(h_sess.get("title") or "").strip().lower() == "chat tự do":
+                                st.session_state.chat_mode = "free"
+                                st.session_state.free_chat_session_id = h_sid
+                            else:
+                                h_pid = detail.get("pillar_id") or active_pillar_id
+                                st.session_state.chat_mode = "pillar"
+                                st.session_state.selected_pillar_id = h_pid
+                                st.session_state.expert_sessions_by_pillar[h_pid] = h_sid
+                            st.session_state.survey_requested_for_sid = None
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Không mở được phiên chat: {exc}")
+                with hc2:
+                    if st.button("✕", key=f"hist_del_{h_sid}", use_container_width=True, help="Xóa cuộc trò chuyện"):
+                        try:
+                            api.delete_expert_session(h_sid)
+                        except Exception:
+                            pass
+                        st.session_state.expert_session_cache.pop(h_sid, None)
+                        if st.session_state.free_chat_session_id == h_sid:
+                            st.session_state.free_chat_session_id = None
+                        if st.session_state.expert_sessions_by_pillar.get(active_pillar_id) == h_sid:
+                            st.session_state.expert_sessions_by_pillar.pop(active_pillar_id, None)
                         st.rerun()
 
-        for src in sources:
-            sid_src = src["id"]
-            sc1, sc2, sc3 = st.columns([0.16, 0.68, 0.16], vertical_alignment="center")
-            chk = sc1.checkbox("Bật", value=bool(src.get("is_active", True)), key=f"chk_s_{sid_src}", label_visibility="collapsed")
-            if chk != bool(src.get("is_active", True)):
-                api.toggle_knowledge_source(sid_src, chk)
-                st.rerun()
-            sc2.markdown(
-                f'<span class="source-type-pill">{escape(str(src.get("source_type", "DOC")).upper())}</span>'
-                f'<span style="font-size:.82rem;font-weight:700">{escape(str(src.get("title", ""))[:42])}</span>',
-                unsafe_allow_html=True,
-            )
-            if sc3.button("✕", key=f"del_s_{sid_src}"):
-                api.delete_knowledge_source(sid_src)
-                st.rerun()
 
-    with st.container(border=True):
-        st.markdown("### ⚙️ Khung thời gian mặc định")
-        st.session_state.plan_start_date = st.date_input("Ngày bắt đầu", value=st.session_state.plan_start_date)
-        st.session_state.plan_deadline_date = st.date_input("Hạn hoàn thành", value=st.session_state.plan_deadline_date)
-        st.session_state.plan_is_hard_habit = st.checkbox(
-            "📌 Ưu tiên ghim làm Hard Habit",
-            value=bool(st.session_state.plan_is_hard_habit or snap.get("audit_priority") == "focus"),
-        )
+# ---------- Ô nhập chat ghim cố định ở đáy màn hình (không bao giờ cuộn theo tin nhắn AI) ----------
+typed_msg = st.chat_input(
+    "Hỏi AI bất kỳ điều gì..." if is_free_mode else f"Nhắn cho chuyên gia {active_persona['pillar_name']}...",
+    key=f"claude_chat_input_{current_sid}",
+    submit_mode="disable",
+)
 
 # ---------- Xử lý gửi tin nhắn vào Boxchat ----------
 outgoing_text = typed_msg or st.session_state.pending_quick_message
@@ -467,7 +819,6 @@ if outgoing_text:
     force_flag = bool(st.session_state.force_plan_next)
     st.session_state.pending_quick_message = None
     st.session_state.force_plan_next = False
-    st.session_state.has_picked_pillar = True
 
     active_src_ids = [s["id"] for s in sources if s.get("is_active")]
     chat_payload = {
@@ -481,25 +832,28 @@ if outgoing_text:
         "is_hard_habit": bool(st.session_state.plan_is_hard_habit),
         "daily_throughput_limit": None,
     }
-    with st.spinner(f"{active_persona['icon']} Chuyên gia đang phân tích và chuẩn bị khảo sát/đề xuất…"):
+    with st.spinner("✨ AI đang phản hồi…"):
         try:
             turn_res = api.send_expert_chat(chat_payload)
         except Exception as exc:
             st.error(f"Chuyên gia AI chưa phản hồi được: {exc}")
         else:
             refreshed = api.get_expert_session_detail(turn_res["session_id"])
-            st.session_state.expert_sessions_by_pillar[active_pillar_id] = turn_res["session_id"]
+            if is_free_mode:
+                st.session_state.free_chat_session_id = turn_res["session_id"]
+            else:
+                st.session_state.expert_sessions_by_pillar[active_pillar_id] = turn_res["session_id"]
             st.session_state.expert_session_cache[turn_res["session_id"]] = refreshed
             st.rerun()
 
 # ==========================================================
-# BƯỚC 3: BẢN ĐỀ XUẤT CÁ NHÂN HÓA TRỰC QUAN
+# BƯỚC 3: BẢN ĐỀ XUẤT CÁ NHÂN HÓA TRỰC QUAN (CHỈ HIỆN KHI Ở CHẾ ĐỘ 4 TRỤ CỘT)
 # ==========================================================
 latest_draft = session_data.get("latest_draft")
 if latest_draft:
     st.markdown("---")
     st.markdown(
-        '<div class="survey-step">2 · Bản đề xuất cá nhân hóa (Chưa lưu — Bạn tự do thêm/bớt/sửa trước khi xác nhận)</div>',
+        '<div class="survey-step">Bản đề xuất cá nhân hóa (Chưa lưu — Bạn tự do thêm/bớt/sửa trước khi xác nhận)</div>',
         unsafe_allow_html=True,
     )
 
@@ -647,27 +1001,41 @@ if latest_draft:
         if edited_end <= edited_start:
             st.warning("Hạn hoàn thành phải sau ngày bắt đầu.")
         else:
+            def _safe_int(val, default: int) -> int:
+                try:
+                    if val is None or pd.isna(val):
+                        return default
+                    return int(float(val))
+                except (ValueError, TypeError):
+                    return default
+
+            def _safe_str(val) -> str:
+                if val is None or pd.isna(val):
+                    return ""
+                return str(val).strip()
+
             clean_months = []
             for idx_m, row in edited_df_months.iterrows():
-                t_m = str(row.get("Tiêu đề giai đoạn tháng") or "").strip()
+                t_m = _safe_str(row.get("Tiêu đề giai đoạn tháng"))
                 if t_m:
+                    m_metric = _safe_str(row.get("Kết quả cần đạt cuối tháng"))
                     clean_months.append(
                         {
-                            "month_index": int(row.get("Tháng") or (len(clean_months) + 1)),
+                            "month_index": _safe_int(row.get("Tháng"), len(clean_months) + 1),
                             "title": t_m,
-                            "focus_summary": str(row.get("Kết quả cần đạt cuối tháng") or "").strip(),
-                            "target_metric": str(row.get("Kết quả cần đạt cuối tháng") or "").strip(),
+                            "focus_summary": m_metric,
+                            "target_metric": m_metric,
                         }
                     )
 
             clean_weeks = []
             for idx_w, row in edited_df_weeks.iterrows():
-                t_w = str(row.get("Trọng tâm cụ thể của tuần") or "").strip()
+                t_w = _safe_str(row.get("Trọng tâm cụ thể của tuần"))
                 if t_w:
                     clean_weeks.append(
                         {
-                            "week_index": int(row.get("Tuần") or (len(clean_weeks) + 1)),
-                            "month_index": int(row.get("Thuộc Tháng") or 1),
+                            "week_index": _safe_int(row.get("Tuần"), len(clean_weeks) + 1),
+                            "month_index": _safe_int(row.get("Thuộc Tháng"), 1),
                             "title": t_w,
                             "focus_actions": t_w,
                         }
@@ -675,15 +1043,16 @@ if latest_draft:
 
             clean_daily = []
             for idx_d, row in edited_df_daily.iterrows():
-                t_d = str(row.get("Đầu việc hành động cụ thể trong ngày") or "").strip()
+                t_d = _safe_str(row.get("Đầu việc hành động cụ thể trong ngày"))
                 if t_d:
+                    raw_hard = row.get("Ghim ưu tiên", False)
                     clean_daily.append(
                         {
                             "day_offset": len(clean_daily),
                             "title": t_d,
-                            "method_guide": str(row.get("Phương pháp / Cách làm") or "").strip(),
-                            "estimated_minutes": max(10, int(row.get("Phút") or 45)),
-                            "is_hard_habit": bool(row.get("Ghim ưu tiên", False)),
+                            "method_guide": _safe_str(row.get("Phương pháp / Cách làm")),
+                            "estimated_minutes": max(10, _safe_int(row.get("Phút"), 45)),
+                            "is_hard_habit": False if pd.isna(raw_hard) else bool(raw_hard),
                         }
                     )
 
@@ -700,8 +1069,9 @@ if latest_draft:
                 confirmed_draft["weekly_roadmap"] = clean_weeks
                 confirmed_draft["daily_sample_tasks"] = clean_daily
 
+                target_pid = active_pillar_id
                 confirm_payload = {
-                    "pillar_id": active_pillar_id,
+                    "pillar_id": target_pid,
                     "start_date": edited_start.isoformat(),
                     "deadline": edited_end.isoformat(),
                     "verification_level": edited_verify,
