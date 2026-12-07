@@ -1326,7 +1326,7 @@ def render_sidebar() -> None:
         st.page_link("streamlit_app.py", label="Trang chủ", icon="🪐")
         st.page_link("pages/Dashboard.py", label="Nhiệm vụ hôm nay", icon="🚀")
         st.page_link("pages/Goal_Hierarchy.py", label="Mục tiêu 4 cấp", icon="🌌")
-        st.page_link("pages/AI_Planner.py", label="Trợ lý AI", icon="🛸")
+        st.page_link("pages/AI_Planner.py", label="Tạo mục tiêu", icon="🛸")
         st.page_link("pages/Month_Tracker.py", label="Theo dõi 30 ngày", icon="🌙")
         st.page_link("pages/Life_Audit.py", label="Life Audit", icon="🔭")
 

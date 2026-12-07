@@ -1,5 +1,5 @@
 import re
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 from typing import Any, Dict, List
 
@@ -83,69 +83,92 @@ st.markdown(
         background: linear-gradient(90deg, #34d399 0%, #fbbf24 100%);
     }
 
-    /* Lưới 12 Tháng gọn gàng */
-    .gh4-month-box {
-        background: rgba(16, 23, 47, 0.9);
-        border: 1px solid rgba(148, 163, 224, 0.22);
+    /* Bảng lịch 12 Tháng (mỗi mục tiêu là một gạch đầu dòng rõ ràng, dễ đọc) */
+    .gh4-cal-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        background: rgba(16, 23, 47, 0.92);
+        border: 1px solid rgba(148, 163, 224, 0.26);
         border-radius: 16px;
-        padding: 0.85rem 0.95rem;
-        min-height: 168px;
-        margin-bottom: 0.85rem;
-        box-shadow: 0 6px 18px rgba(3, 7, 24, 0.36);
+        overflow: hidden;
+        table-layout: fixed;
+        box-shadow: 0 10px 28px rgba(3, 7, 24, 0.45);
     }
-    .gh4-month-box.current {
-        border: 1.6px solid #38bdf8;
-        box-shadow: 0 0 18px rgba(56, 189, 248, 0.22);
+    .gh4-cal-table td {
+        vertical-align: top;
+        padding: 0.85rem 0.95rem;
+        height: 165px;
+        border-right: 1px solid rgba(148, 163, 224, 0.16);
+        border-bottom: 1px solid rgba(148, 163, 224, 0.16);
+        background: rgba(13, 19, 41, 0.72);
+    }
+    .gh4-cal-table tr:last-child td { border-bottom: none; }
+    .gh4-cal-table td:last-child { border-right: none; }
+    .gh4-cal-table td.current {
+        background: rgba(24, 34, 72, 0.9);
+        box-shadow: inset 0 0 0 1.6px #38bdf8;
     }
     .gh4-month-hdr {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding-bottom: 0.45rem;
+        padding-bottom: 0.42rem;
         margin-bottom: 0.5rem;
-        border-bottom: 1px solid rgba(148, 163, 224, 0.16);
+        border-bottom: 1px solid rgba(148, 163, 224, 0.18);
     }
     .gh4-month-name {
         font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
         font-size: 0.86rem;
         font-weight: 800;
         color: #7dd3fc;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
+        letter-spacing: 0.03em;
     }
-    .gh4-month-cnt {
-        font-size: 0.68rem;
-        font-weight: 700;
-        color: #8d9bc2;
+    .gh4-now-badge {
+        font-size: 0.62rem;
+        font-weight: 800;
+        padding: 0.1rem 0.45rem;
+        border-radius: 999px;
+        background: rgba(56, 189, 248, 0.2);
+        color: #7dd3fc;
+        border: 1px solid rgba(56, 189, 248, 0.45);
     }
-    .gh4-month-item {
-        background: rgba(24, 34, 70, 0.72);
-        border: 1px solid rgba(148, 163, 224, 0.16);
-        border-radius: 10px;
-        padding: 0.42rem 0.55rem;
-        margin-bottom: 0.4rem;
+    .gh4-bullet-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
     }
-    .gh4-month-item-top {
+    .gh4-bullet-list li {
         display: flex;
+        align-items: flex-start;
         justify-content: space-between;
-        gap: 0.4rem;
-        font-size: 0.78rem;
-        font-weight: 650;
-        color: #f1f5ff;
-        line-height: 1.32;
-        margin-bottom: 0.28rem;
+        gap: 0.45rem;
+        font-size: 0.8rem;
+        color: #e2e8ff;
+        line-height: 1.42;
+        padding: 0.22rem 0;
+        border-bottom: 1px dashed rgba(148, 163, 224, 0.12);
+    }
+    .gh4-bullet-list li:last-child { border-bottom: none; }
+    .gh4-bullet-text {
+        word-break: break-word;
+    }
+    .gh4-bullet-parent {
+        color: #c4b5fd;
+        font-weight: 700;
     }
     .gh4-month-item-pct {
         color: #34d399;
         font-weight: 800;
         font-size: 0.72rem;
         white-space: nowrap;
+        flex-shrink: 0;
     }
     .gh4-empty {
         color: #64748b;
         font-size: 0.76rem;
         font-style: italic;
-        padding-top: 0.35rem;
+        padding-top: 0.3rem;
     }
 
     /* Card Mục tiêu Tuần */
@@ -217,13 +240,19 @@ if raw_trees:
                 "deletable": True,
             }
         )
-        for m_idx, m_node in enumerate(root.get("children") or []):
+        sorted_children = sorted(
+            root.get("children") or [],
+            key=lambda x: (str(x.get("start_date") or x.get("deadline") or "9999-99-99"), int(x.get("id") or 0)),
+        )
+        for m_idx, m_node in enumerate(sorted_children):
             m_title = str(m_node.get("title") or f"Tháng {m_idx + 1}")
             m_pct = max(0.0, min(100.0, float(m_node.get("progress_percent", 0))))
             month_items.append(
                 {
+                    "id": int(m_node.get("id") or m_idx),
                     "title": m_title,
                     "parent": r_title,
+                    "start_date": str(m_node.get("start_date") or ""),
                     "deadline": str(m_node.get("deadline") or ""),
                     "pct": m_pct,
                     "order": m_idx,
@@ -342,72 +371,98 @@ with tab_year:
                             st.rerun()
 
 # ==============================================================================
-# BẢNG 2: MỤC TIÊU THÁNG (HIỂN THỊ ĐỦ 12 THÁNG TỪ THÁNG 1 ĐẾN THÁNG 12)
+# BẢNG 2: MỤC TIÊU THÁNG (BẢNG LỊCH 12 THÁNG TỪ THÁNG HIỆN TẠI · MỖI MỤC TIÊU 1 GẠCH ĐẦU DÒNG)
 # ==============================================================================
 with tab_month:
-    current_month = date.today().month
+    today_dt = date.today()
+    current_month = today_dt.month
+    current_year = today_dt.year
+
+    # Danh sách 12 tháng liên tiếp bắt đầu từ tháng hiện tại (VD: Tháng 12/2026 -> Tháng 1/2027 -> ... -> Tháng 11/2027)
+    twelve_slots = []
+    for offset in range(12):
+        m_val = ((current_month - 1 + offset) % 12) + 1
+        y_val = current_year + ((current_month - 1 + offset) // 12)
+        twelve_slots.append((y_val, m_val))
 
     def _resolve_month_num(item: Dict[str, Any]) -> int:
-        # 1. Tìm "Tháng X" hoặc "Month X" trong tiêu đề
+        sd_str = str(item.get("start_date") or "").strip()
+        if len(sd_str) >= 10 and sd_str[4] == "-":
+            try:
+                return date.fromisoformat(sd_str[:10]).month
+            except ValueError:
+                pass
+        dl_str = str(item.get("deadline") or "").strip()
+        if len(dl_str) >= 10 and dl_str[4] == "-":
+            try:
+                approx_start = date.fromisoformat(dl_str[:10]) - timedelta(days=29)
+                return approx_start.month
+            except ValueError:
+                pass
         m_match = re.search(r"(?:tháng|month)\s*(\d{1,2})", item["title"], flags=re.IGNORECASE)
         if m_match:
             val = int(m_match.group(1))
             if 1 <= val <= 12:
-                return val
-        # 2. Thử lấy tháng từ deadline (YYYY-MM-DD)
-        dl = item.get("deadline") or ""
-        if len(dl) >= 7 and dl[4] == "-":
-            try:
-                val = int(dl[5:7])
-                if 1 <= val <= 12:
-                    return val
-            except ValueError:
-                pass
-        # 3. Fallback phân bổ theo thứ tự bắt đầu từ tháng 1
-        return (int(item.get("order", 0)) % 12) + 1
+                return ((current_month - 1 + (val - 1)) % 12) + 1
+        return ((current_month - 1 + int(item.get("order", 0))) % 12) + 1
+
+    def _clean_bullet_label(title_raw: str, parent_raw: str) -> str:
+        t = re.sub(r"^(?:tháng|month)\s*\d{1,2}\s*[:\-–·]\s*", "", title_raw, flags=re.IGNORECASE).strip()
+        # Lọc bớt chuỗi mẫu quiz nếu lỡ dính trong dữ liệu cũ
+        if "kết quả quiz" in t.lower():
+            t = re.sub(r"cho\s*['\"]?kết quả quiz.*$", "", t, flags=re.IGNORECASE).strip(" :-–—")
+        if len(t) > 78:
+            t = t[:75].rstrip() + "…"
+        return t or title_raw
 
     months_bucket: Dict[int, List[Dict[str, Any]]] = {m: [] for m in range(1, 13)}
-    for item in month_items:
+    ordered_months = sorted(
+        month_items,
+        key=lambda x: (str(x.get("start_date") or x.get("deadline") or "9999-99-99"), int(x.get("order", 0))),
+    )
+    for item in ordered_months:
         m_num = _resolve_month_num(item)
-        # Cắt bỏ tiền tố "Tháng X:" lặp lại để hiển thị gọn trong ô tháng
-        clean_lbl = re.sub(r"^(?:tháng|month)\s*\d{1,2}\s*[:\-–·]\s*", "", item["title"], flags=re.IGNORECASE).strip()
-        months_bucket[m_num].append({**item, "short_title": clean_lbl or item["title"]})
+        short_lbl = _clean_bullet_label(item["title"], item.get("parent", ""))
+        months_bucket[m_num].append({**item, "short_title": short_lbl})
 
-    # Hiển thị 12 tháng dạng lưới 4 cột × 3 hàng
-    for row_start in range(1, 13, 4):
-        m_cols = st.columns(4, gap="medium")
-        for col, m_num in zip(m_cols, range(row_start, row_start + 4)):
-            m_list = months_bucket[m_num]
-            is_curr = m_num == current_month
-            box_cls = "gh4-month-box current" if is_curr else "gh4-month-box"
+    # Vẽ bảng lịch 4 cột × 3 hàng (từ Tháng hiện tại đi xuôi sang phải)
+    table_rows_html = []
+    for row_idx in range(0, 12, 4):
+        tds = []
+        for y_val, m_val in twelve_slots[row_idx : row_idx + 4]:
+            is_curr = (m_val == current_month and y_val == current_year)
+            td_cls = "current" if is_curr else ""
+            badge_html = '<span class="gh4-now-badge">Hiện tại</span>' if is_curr else f'<span style="font-size:0.68rem;color:#64748b">{len(months_bucket[m_val])} mục tiêu</span>'
+            m_list = months_bucket[m_val]
             if m_list:
-                items_html = "".join(
-                    f'<div class="gh4-month-item">'
-                    f'  <div class="gh4-month-item-top">'
-                    f'    <span>• {escape(it["short_title"])}</span>'
-                    f'    <span class="gh4-month-item-pct">{it["pct"]:.0f}%</span>'
-                    f'  </div>'
-                    f'  <div class="gh4-track" style="height:4px">'
-                    f'    <div class="gh4-fill-month" style="width:{it["pct"]:.1f}%"></div>'
-                    f'  </div>'
-                    f'</div>'
-                    for it in m_list
-                )
+                lis = []
+                for it in m_list:
+                    parent_txt = str(it.get("parent") or "").strip()
+                    if parent_txt and "kết quả quiz" not in parent_txt.lower() and parent_txt.lower() not in it["short_title"].lower():
+                        short_p = parent_txt[:28].rstrip() + ("…" if len(parent_txt) > 28 else "")
+                        line_html = f'<span class="gh4-bullet-text">— <span class="gh4-bullet-parent">{escape(short_p)}:</span> {escape(it["short_title"])}</span>'
+                    else:
+                        line_html = f'<span class="gh4-bullet-text">— {escape(it["short_title"])}</span>'
+                    lis.append(f'<li>{line_html}<span class="gh4-month-item-pct">{it["pct"]:.0f}%</span></li>')
+                body_html = f'<ul class="gh4-bullet-list">{"".join(lis)}</ul>'
             else:
-                items_html = '<div class="gh4-empty">Chưa có mục tiêu</div>'
+                body_html = '<div class="gh4-empty">— Chưa có mục tiêu</div>'
 
-            curr_tag = " · Hiện tại" if is_curr else ""
-            with col:
-                st.markdown(
-                    f'<div class="{box_cls}">'
-                    f'  <div class="gh4-month-hdr">'
-                    f'    <span class="gh4-month-name">Tháng {m_num}{curr_tag}</span>'
-                    f'    <span class="gh4-month-cnt">{len(m_list)} mục tiêu</span>'
-                    f'  </div>'
-                    f'  {items_html}'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
+            tds.append(
+                f'<td class="{td_cls}">'
+                f'  <div class="gh4-month-hdr">'
+                f'    <span class="gh4-month-name">Tháng {m_val}/{y_val}</span>'
+                f'    {badge_html}'
+                f'  </div>'
+                f'  {body_html}'
+                f'</td>'
+            )
+        table_rows_html.append(f'<tr>{"".join(tds)}</tr>')
+
+    st.markdown(
+        f'<table class="gh4-cal-table"><tbody>{"".join(table_rows_html)}</tbody></table>',
+        unsafe_allow_html=True,
+    )
 
 # ==============================================================================
 # BẢNG 3: MỤC TIÊU TUẦN

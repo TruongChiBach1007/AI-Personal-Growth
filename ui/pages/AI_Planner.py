@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(
-    page_title="Trợ lý AI · AI Personal OS",
+    page_title="AI Chuyên gia & Planner · AI Personal OS",
     page_icon="🛸",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -425,7 +425,7 @@ active_pillar_id: int = st.session_state.selected_pillar_id
 active_persona = persona_map[active_pillar_id]
 snap = active_persona.get("user_snapshot") or {}
 
-sources = api.get_knowledge_sources(pillar_id=active_pillar_id)
+sources = api.get_knowledge_sources(pillar_id=None if is_free_mode else active_pillar_id)
 session_data = ensure_active_session()
 current_sid = session_data["session_id"]
 messages = session_data.get("messages") or []
@@ -471,7 +471,9 @@ with col_chat:
             # Vùng cuộn riêng cho nội dung trả lời của AI & lịch sử hội thoại
             chat_stream = st.container(border=False)
             with chat_stream:
-                for msg in messages:
+                for m_idx, msg in enumerate(messages):
+                    if is_free_mode and m_idx == 0 and msg.get("role") != "user":
+                        continue
                     is_user = msg.get("role") == "user"
                     if is_user:
                         # Lệnh người dùng hỏi lệch sang bên phải như Gemini / Claude / ChatGPT
@@ -519,50 +521,146 @@ with col_chat:
                     }
                 q_state = quiz_store[quiz_id]
                 total_q = len(discovery_form)
-                step = max(0, min(int(q_state["step"]), total_q - 1))
+                total_steps = total_q + 1  # Bước cuối: hỏi tài liệu tham khảo (Link / File)
+                step = max(0, min(int(q_state["step"]), total_steps - 1))
                 q_state["step"] = step
-                q_item = discovery_form[step]
-                q_text = str(q_item.get("question") or f"Câu hỏi {step + 1}")
-                opts = list(q_item.get("suggested_options") or [])
-                pct = int(round(((step + 1) / total_q) * 100))
+                pct = int(round(((step + 1) / total_steps) * 100))
 
                 with st.container(key="cosmic_quiz_card", border=True):
-                    st.markdown(
-                        f'<div class="quiz-top-bar">'
-                        f'  <span class="quiz-step-pill">✨ QUIZ ĐỊNH HƯỚNG · CÂU {step + 1}/{total_q}</span>'
-                        f'  <span class="quiz-pct-lbl">{pct}%</span>'
-                        f'</div>'
-                        f'<div class="quiz-track"><div class="quiz-fill" style="width:{pct}%"></div></div>'
-                        f'<div class="quiz-question">{escape(q_text)}</div>',
-                        unsafe_allow_html=True,
-                    )
+                    if step < total_q:
+                        q_item = discovery_form[step]
+                        q_text = str(q_item.get("question") or f"Câu hỏi {step + 1}")
+                        opts = list(q_item.get("suggested_options") or [])
 
-                    letters = ["A", "B", "C", "D", "E", "F"]
-                    current_choice = q_state["answers"].get(step, "")
-                    for o_idx, opt_txt in enumerate(opts):
-                        badge = letters[o_idx] if o_idx < len(letters) else str(o_idx + 1)
-                        is_picked = current_choice == opt_txt
-                        prefix = f"✓ [{badge}] " if is_picked else f"[{badge}] "
-                        if st.button(
-                            f"{prefix}{opt_txt}",
-                            key=f"{quiz_id}_opt_{step}_{o_idx}",
-                            type="primary" if is_picked else "secondary",
-                            use_container_width=True,
-                        ):
-                            q_state["answers"][step] = opt_txt
-                            if step < total_q - 1:
+                        st.markdown(
+                            f'<div class="quiz-top-bar">'
+                            f'  <span class="quiz-step-pill">✨ QUIZ ĐỊNH HƯỚNG · CÂU {step + 1}/{total_q}</span>'
+                            f'  <span class="quiz-pct-lbl">{pct}%</span>'
+                            f'</div>'
+                            f'<div class="quiz-track"><div class="quiz-fill" style="width:{pct}%"></div></div>'
+                            f'<div class="quiz-question">{escape(q_text)}</div>',
+                            unsafe_allow_html=True,
+                        )
+
+                        letters = ["A", "B", "C", "D", "E", "F"]
+                        current_choice = q_state["answers"].get(step, "")
+                        for o_idx, opt_txt in enumerate(opts):
+                            badge = letters[o_idx] if o_idx < len(letters) else str(o_idx + 1)
+                            is_picked = current_choice == opt_txt
+                            prefix = f"✓ [{badge}] " if is_picked else f"[{badge}] "
+                            if st.button(
+                                f"{prefix}{opt_txt}",
+                                key=f"{quiz_id}_opt_{step}_{o_idx}",
+                                type="primary" if is_picked else "secondary",
+                                use_container_width=True,
+                            ):
+                                q_state["answers"][step] = opt_txt
                                 q_state["step"] = step + 1
-                            st.rerun()
+                                st.rerun()
 
-                    detail_val = st.text_input(
-                        "Hoặc nhập thêm chi tiết riêng của bạn (tùy chọn)",
-                        value=q_state["details"].get(step, ""),
-                        placeholder=q_item.get("placeholder", "Nhập thêm con số/môn học/lịch trình cụ thể nếu muốn..."),
-                        key=f"{quiz_id}_det_{step}",
-                    )
-                    q_state["details"][step] = detail_val
+                        detail_val = st.text_input(
+                            "Hoặc nhập thêm chi tiết riêng của bạn (tùy chọn)",
+                            value=q_state["details"].get(step, ""),
+                            placeholder=q_item.get("placeholder", "Nhập thêm con số/môn học/lịch trình cụ thể nếu muốn..."),
+                            key=f"{quiz_id}_det_{step}",
+                        )
+                        q_state["details"][step] = detail_val
 
-                    if step == total_q - 1:
+                        st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
+                        nav_prev, nav_mid, nav_next = st.columns([1.1, 1.4, 1.6], vertical_alignment="center")
+                        with nav_prev:
+                            if step > 0:
+                                if st.button("← Câu trước", key=f"{quiz_id}_prev_{step}", use_container_width=True):
+                                    q_state["step"] = step - 1
+                                    st.rerun()
+                        with nav_mid:
+                            answered_cnt = sum(
+                                1 for i in range(total_q)
+                                if (q_state["answers"].get(i) or q_state["details"].get(i, "").strip())
+                            )
+                            st.caption(f"Đã trả lời {answered_cnt}/{total_q} câu")
+                        with nav_next:
+                            next_lbl = "Tiếp: Tài liệu tham khảo →" if step == total_q - 1 else "Câu tiếp theo →"
+                            if st.button(next_lbl, type="primary", key=f"{quiz_id}_next_{step}", use_container_width=True):
+                                q_state["step"] = step + 1
+                                st.rerun()
+                    else:
+                        # Bước cuối: Hỏi người dùng có tài liệu tham khảo (Link hoặc File) để AI dựa vào lập kế hoạch không
+                        st.markdown(
+                            f'<div class="quiz-top-bar">'
+                            f'  <span class="quiz-step-pill">📎 BƯỚC CUỐI · TÀI LIỆU THAM KHẢO</span>'
+                            f'  <span class="quiz-pct-lbl">{pct}%</span>'
+                            f'</div>'
+                            f'<div class="quiz-track"><div class="quiz-fill" style="width:{pct}%"></div></div>'
+                            f'<div class="quiz-question">Bạn có tài liệu tham khảo cho mục tiêu này không?</div>',
+                            unsafe_allow_html=True,
+                        )
+                        st.caption(
+                            "Gửi link (YouTube, bài viết, khóa học) hoặc tải file (PDF, DOCX, TXT, MD, CSV) để AI đọc và lập kế hoạch bám sát tài liệu của bạn. Nếu không có, bạn có thể bấm tạo kế hoạch ngay."
+                        )
+
+                        q_tab_link, q_tab_file = st.tabs(["🔗 Gửi Link tài liệu", "📄 Tải File tài liệu"])
+                        with q_tab_link:
+                            with st.form(f"{quiz_id}_ref_link_form", clear_on_submit=True):
+                                q_link_url = st.text_input(
+                                    "Đường dẫn (YouTube / Web / Tài liệu online)",
+                                    placeholder="https://youtube.com/watch?v=... hoặc link khóa học, bài viết",
+                                )
+                                q_link_note = st.text_input(
+                                    "Ghi chú cho AI (tùy chọn)",
+                                    placeholder="VD: Bám sát lộ trình 8 tuần trong link này...",
+                                )
+                                if st.form_submit_button("📥 Thêm link tài liệu", type="secondary", use_container_width=True):
+                                    if len(q_link_url.strip()) >= 6:
+                                        stype = "youtube" if ("youtube.com" in q_link_url.lower() or "youtu.be" in q_link_url.lower()) else "web"
+                                        with st.spinner("Đang đọc & phân tích link tài liệu…"):
+                                            try:
+                                                api.add_knowledge_link(
+                                                    {
+                                                        "pillar_id": active_pillar_id,
+                                                        "source_type": stype,
+                                                        "url_or_title": q_link_url.strip(),
+                                                        "raw_text": q_link_note.strip() or None,
+                                                    }
+                                                )
+                                            except Exception as exc:
+                                                st.error(f"Lỗi đọc link: {exc}")
+                                            else:
+                                                st.success("Đã thêm link tài liệu thành công!")
+                                                st.rerun()
+                                    else:
+                                        st.warning("Vui lòng nhập đường dẫn hợp lệ (tối thiểu 6 ký tự).")
+
+                        with q_tab_file:
+                            q_up_doc = st.file_uploader(
+                                "Chọn file tài liệu tham khảo (PDF, DOCX, TXT, MD, CSV)",
+                                type=["pdf", "docx", "doc", "txt", "md", "csv"],
+                                key=f"{quiz_id}_ref_file",
+                            )
+                            if q_up_doc is not None:
+                                if st.button(
+                                    f"📥 Tải lên & Phân tích '{q_up_doc.name[:28]}'",
+                                    type="secondary",
+                                    key=f"{quiz_id}_upload_btn",
+                                    use_container_width=True,
+                                ):
+                                    with st.spinner("AI đang đọc file tài liệu…"):
+                                        try:
+                                            api.upload_knowledge_file(active_pillar_id, q_up_doc)
+                                        except Exception as exc:
+                                            st.error(f"Lỗi tải file: {exc}")
+                                        else:
+                                            st.success(f"Đã đính kèm '{q_up_doc.name}'!")
+                                            st.rerun()
+
+                        active_quiz_sources = [s for s in sources if s.get("is_active")]
+                        if active_quiz_sources:
+                            src_titles = " · ".join(
+                                f"{str(s.get('title', 'Tài liệu'))[:36]}" for s in active_quiz_sources[:4]
+                            )
+                            more_txt = f" (+{len(active_quiz_sources) - 4})" if len(active_quiz_sources) > 4 else ""
+                            st.info(f"📎 Đang đính kèm {len(active_quiz_sources)} tài liệu cho AI: **{src_titles}{more_txt}**")
+
                         wish_val = st.text_input(
                             "Yêu cầu riêng thêm cho AI (không bắt buộc)",
                             value=q_state.get("extra_wish", ""),
@@ -571,26 +669,19 @@ with col_chat:
                         )
                         q_state["extra_wish"] = wish_val
 
-                    st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
-                    nav_prev, nav_mid, nav_next = st.columns([1.1, 1.4, 1.6], vertical_alignment="center")
-                    with nav_prev:
-                        if step > 0:
-                            if st.button("← Câu trước", key=f"{quiz_id}_prev_{step}", use_container_width=True):
-                                q_state["step"] = step - 1
+                        st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
+                        nav_prev, nav_mid, nav_next = st.columns([1.05, 1.25, 1.8], vertical_alignment="center")
+                        with nav_prev:
+                            if st.button("← Câu trước", key=f"{quiz_id}_prev_ref", use_container_width=True):
+                                q_state["step"] = total_q - 1
                                 st.rerun()
-                    with nav_mid:
-                        answered_cnt = sum(
-                            1 for i in range(total_q)
-                            if (q_state["answers"].get(i) or q_state["details"].get(i, "").strip())
-                        )
-                        st.caption(f"Đã trả lời {answered_cnt}/{total_q} câu")
-                    with nav_next:
-                        if step < total_q - 1:
-                            if st.button("Câu tiếp theo →", type="primary", key=f"{quiz_id}_next_{step}", use_container_width=True):
-                                q_state["step"] = step + 1
-                                st.rerun()
-                        else:
-                            if st.button("🚀 Hoàn tất Quiz & Tạo Kế hoạch", type="primary", key=f"{quiz_id}_submit", use_container_width=True):
+                        with nav_mid:
+                            if active_quiz_sources:
+                                st.caption(f"📎 {len(active_quiz_sources)} tài liệu đã gắn")
+                            else:
+                                st.caption("Không gắn tài liệu (tùy chọn)")
+                        with nav_next:
+                            if st.button("🚀 Hoàn tất & Lập kế hoạch", type="primary", key=f"{quiz_id}_submit", use_container_width=True):
                                 lines = ["Kết quả Quiz định hướng mục tiêu của mình:"]
                                 for i, item_q in enumerate(discovery_form):
                                     qt = item_q.get("question", f"Câu hỏi {i + 1}")
@@ -601,8 +692,19 @@ with col_chat:
                                         else (c_det or p_opt or "Theo gợi ý tối ưu của chuyên gia")
                                     )
                                     lines.append(f"- {qt} -> {ans_val}")
+                                if active_quiz_sources:
+                                    ref_list = ", ".join(str(s.get("title") or "Tài liệu") for s in active_quiz_sources)
+                                    lines.append(
+                                        f"- Tài liệu tham khảo đính kèm: {ref_list}. Hãy dựa trực tiếp vào nội dung các tài liệu tham khảo này để xây dựng kế hoạch chi tiết."
+                                    )
                                 if str(q_state.get("extra_wish") or "").strip():
                                     lines.append(f"- Yêu cầu thêm: {q_state['extra_wish'].strip()}")
+                                # Ghi nhớ tên mục tiêu gốc của người dùng từ câu hỏi 1 của Quiz (không để AI tự ý đổi)
+                                q0_det = str(q_state["details"].get(0) or "").strip()
+                                q0_opt = str(q_state["answers"].get(0) or "").strip()
+                                exact_goal = q0_det or q0_opt
+                                if exact_goal:
+                                    st.session_state.setdefault("user_exact_goal_titles", {})[current_sid] = exact_goal
                                 quiz_store.pop(quiz_id, None)
                                 st.session_state.survey_requested_for_sid = None
                                 st.session_state.pending_quick_message = "\n".join(lines)
@@ -668,9 +770,9 @@ with st.container(key="ai_right_menu", border=True):
 
         st.markdown('<div class="rm-divider"></div>', unsafe_allow_html=True)
 
-        # 5. Tài liệu Notebook & Khung thời gian mặc định
+        # 5. Thêm tài liệu tham khảo
         active_src_cnt = len([s for s in sources if s.get("is_active")])
-        with st.expander(f"📚 Tài liệu Notebook ({active_src_cnt}/{len(sources)})", expanded=False):
+        with st.expander(f"📎 Thêm tài liệu ({active_src_cnt}/{len(sources)})", expanded=False):
             st.caption("Gắn link YouTube, PDF, DOCX hoặc ghi chú cho AI.")
             t_link, t_file, t_note = st.tabs(["🔗 Link", "📄 File", "📝 Ghi chú"])
             with t_link:
@@ -743,14 +845,6 @@ with st.container(key="ai_right_menu", border=True):
                     api.delete_knowledge_source(sid_src)
                     st.rerun()
 
-        with st.expander("⚙️ Khung thời gian mặc định", expanded=False):
-            st.session_state.plan_start_date = st.date_input("Ngày bắt đầu", value=st.session_state.plan_start_date)
-            st.session_state.plan_deadline_date = st.date_input("Hạn hoàn thành", value=st.session_state.plan_deadline_date)
-            st.session_state.plan_is_hard_habit = st.checkbox(
-                "📌 Ưu tiên ghim làm Hard Habit",
-                value=bool(st.session_state.plan_is_hard_habit or snap.get("audit_priority") == "focus"),
-            )
-
         st.markdown('<div class="rm-divider"></div>', unsafe_allow_html=True)
 
         # 4. Lịch sử chat
@@ -780,7 +874,13 @@ with st.container(key="ai_right_menu", border=True):
                         try:
                             detail = api.get_expert_session_detail(h_sid)
                             st.session_state.expert_session_cache[h_sid] = detail
-                            if str(h_sess.get("title") or "").strip().lower() == "chat tự do":
+                            h_t_raw = str(h_sess.get("title") or "").strip()
+                            is_hist_free = (
+                                (detail.get("extracted_context") or {}).get("chat_mode") == "free"
+                                or h_t_raw.lower() == "chat tự do"
+                                or h_t_raw.startswith("💬")
+                            )
+                            if is_hist_free:
                                 st.session_state.chat_mode = "free"
                                 st.session_state.free_chat_session_id = h_sid
                             else:
@@ -816,6 +916,8 @@ typed_msg = st.chat_input(
 # ---------- Xử lý gửi tin nhắn vào Boxchat ----------
 outgoing_text = typed_msg or st.session_state.pending_quick_message
 if outgoing_text:
+    if typed_msg and current_sid not in st.session_state.get("user_exact_goal_titles", {}):
+        st.session_state.setdefault("user_exact_goal_titles", {})[current_sid] = typed_msg.strip()[:160]
     force_flag = bool(st.session_state.force_plan_next)
     st.session_state.pending_quick_message = None
     st.session_state.force_plan_next = False
@@ -883,10 +985,13 @@ if latest_draft:
             st.info(f"**Phương pháp & Chiến lược Chuyên gia:** {latest_draft['strategy_overview']}")
 
         r1, r2, r3, r4 = st.columns([2.2, 0.8, 1.0, 1.0])
+        locked_user_title = (st.session_state.get("user_exact_goal_titles") or {}).get(current_sid, "").strip()
+        default_big_title = locked_user_title or latest_draft.get("suggested_title", "")
         edited_title = r1.text_input(
-            "Tên mục tiêu tổng thể",
-            value=latest_draft.get("suggested_title", ""),
+            "Tên mục tiêu lớn (giữ nguyên theo tên bạn đặt)",
+            value=default_big_title,
             key=f"ed_title_{current_sid}",
+            help="AI không tự ý thay đổi tên mục tiêu lớn bạn đã nhập; bạn có thể tự chỉnh lại tại đây nếu muốn.",
         )
         edited_freq = r2.number_input(
             "Số buổi / tuần",
