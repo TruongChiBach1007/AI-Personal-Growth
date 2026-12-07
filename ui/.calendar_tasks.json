@@ -165,6 +165,20 @@
       "done_count": 0,
       "total_count": 1,
       "pin_today": true
+    },
+    {
+      "id": "usr_6_2026-12-06_212106",
+      "date": "2026-12-06",
+      "title": "họp nhps",
+      "description": "",
+      "tags": [
+        "Deadline",
+        "Học tập"
+      ],
+      "done_count": 0,
+      "total_count": 1,
+      "estimated_minutes": 30,
+      "pin_today": true
     }
   ]
 }
