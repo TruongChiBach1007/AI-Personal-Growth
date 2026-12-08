@@ -3,9 +3,13 @@ from datetime import date
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlmodel import Session, select
 
+from html import escape as html_escape
+
 from app import crud
 from app.models import User
 from app.bot import (
+    _clean_task_title,
+    build_today_checklist_keyboard,
     fetch_today_tasks_api,
     format_today_telegram_message,
     send_telegram_message_with_retry,
@@ -26,6 +30,7 @@ async def _dispatch_and_record_notification(
     dedup_key: str,
     message_text: str,
     cache_tuple: tuple[int, str, str],
+    reply_markup: dict | None = None,
 ) -> bool:
     """
     Đăng ký thông báo vào bảng `notifications` với khóa chống trùng `dedup_key`.
@@ -51,6 +56,7 @@ async def _dispatch_and_record_notification(
     success = await send_telegram_message_with_retry(
         chat_id=user.telegram_chat_id,
         text=notif.message_text,
+        reply_markup=reply_markup,
     )
     if success:
         crud.notification.mark_sent(session, notif.id)
@@ -89,9 +95,10 @@ async def send_morning_reminders():
 
             tasks = fetch_today_tasks_api(user)
             message_text = (
-                f"🌅 *Chào buổi sáng, {user.full_name}!*\n\n"
+                f"🌅 <b>Chào buổi sáng, {html_escape(user.full_name)}!</b>\n\n"
                 + format_today_telegram_message(tasks)
             )
+            kb = build_today_checklist_keyboard(tasks, page=0)
             await _dispatch_and_record_notification(
                 session,
                 user=user,
@@ -99,6 +106,7 @@ async def send_morning_reminders():
                 dedup_key=dedup_key,
                 message_text=message_text,
                 cache_tuple=cache_tuple,
+                reply_markup=kb.to_dict() if kb else None,
             )
 
 
@@ -131,19 +139,17 @@ async def send_evening_summary():
             pending = [t for t in tasks if t.get("status") != "completed"]
 
             lines = [
-                f"🌙 *TỔNG KẾT CUỐI NGÀY ({date.today().strftime('%d/%m')})*",
-                f"✅ Đã hoàn thành: *{len(completed)}/{len(tasks)}* nhiệm vụ.\n",
+                f"🌙 <b>Tổng kết cuối ngày ({date.today().strftime('%d/%m')})</b>",
+                f"✅ Đã hoàn thành: <b>{len(completed)}/{len(tasks)}</b> nhiệm vụ.\n",
             ]
             if pending:
-                lines.append("⏳ *Các việc còn tồn hôm nay:*")
-                for t in pending:
-                    tag = "🔥 [HARD HABIT]" if t.get("is_hard_habit") else "•"
-                    lines.append(f"  {tag} {t['title']} (ID: `{t['id']}`)")
-                lines.append(
-                    "\n💡 Gõ `/done <id>` nếu bạn đã làm xong, hoặc `/reschedule` để dời việc mềm sang mai."
-                )
+                lines.append("⏳ <b>Việc còn lại hôm nay:</b>")
+                for t in pending[:8]:
+                    tag = "🔥" if t.get("is_hard_habit") else "•"
+                    lines.append(f"  {tag} {html_escape(_clean_task_title(t['title']))}")
+                lines.append("\n<i>Gõ /today để tích nhanh hoặc /reschedule để dời việc mềm sang mai.</i>")
             else:
-                lines.append("🎉 Xuất sắc! Bạn đã hoàn thành 100% kế hoạch hôm nay.")
+                lines.append("🎉 <b>Xuất sắc! Bạn đã hoàn thành 100% kế hoạch hôm nay.</b>")
 
             await _dispatch_and_record_notification(
                 session,
