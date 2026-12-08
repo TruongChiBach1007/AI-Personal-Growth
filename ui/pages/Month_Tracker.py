@@ -257,6 +257,39 @@ st.markdown(
     .cal-check.done {
         color: #34d399;
     }
+    .cal-check.missed {
+        color: #fda4af;
+        font-weight: 800;
+    }
+    .cal-task-card.missed {
+        background: linear-gradient(135deg, rgba(127, 29, 29, 0.46) 0%, rgba(76, 17, 36, 0.62) 100%) !important;
+        border: 1.5px solid rgba(251, 113, 133, 0.82) !important;
+        border-left: 4px solid #fb7185 !important;
+        box-shadow: 0 0 14px rgba(251, 113, 133, 0.28) !important;
+    }
+    .cal-task-card.missed .cal-task-title {
+        color: #ffe4e6 !important;
+    }
+    .cal-badge-miss {
+        display: inline-block;
+        padding: 0.1rem 0.44rem;
+        border-radius: 5px;
+        background: rgba(244, 63, 94, 0.28);
+        border: 1px solid rgba(251, 113, 133, 0.7);
+        color: #fecdd3;
+        font-size: 0.62rem;
+        font-weight: 850;
+        letter-spacing: 0.04em;
+    }
+    .cal-dur-pill {
+        display: inline-block;
+        padding: 0.1rem 0.4rem;
+        border-radius: 5px;
+        background: rgba(56, 189, 248, 0.16);
+        color: #bae6fd;
+        font-size: 0.63rem;
+        font-weight: 700;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -270,6 +303,7 @@ page_heading(
 
 # ---------------- Tải dữ liệu từ API ----------------
 api = st.session_state.api_client
+user = st.session_state.get("user") or {}
 try:
     tracker_data = api.get_monthly_tracker_data() or {}
 except Exception as exc:
@@ -295,7 +329,7 @@ if "cal_month" not in st.session_state:
     st.session_state.cal_month = today.month
 
 if "calendar_tasks" not in st.session_state:
-    saved_tasks = load_calendar_tasks()
+    saved_tasks = load_calendar_tasks(user)
     if saved_tasks:
         st.session_state.calendar_tasks = saved_tasks
 if "calendar_tasks" not in st.session_state:
@@ -349,7 +383,7 @@ if "calendar_tasks" not in st.session_state:
             },
         ]
     st.session_state.calendar_tasks = initial_tasks
-    save_calendar_tasks(st.session_state.calendar_tasks)
+    save_calendar_tasks(st.session_state.calendar_tasks, user)
 
 TAG_OPTIONS = ["Deadline", "Học tập", "Thi cử", "Công việc", "Sức khỏe", "Cá nhân"]
 TAG_STYLE_MAP = {
@@ -368,6 +402,106 @@ m1, m2, m3 = st.columns(3, gap="medium")
 m1.metric("Hoàn thành trung bình (30 ngày)", f"{monthly_avg:.1f}%")
 m2.metric("Ngày hoàn thành 100%", f"{perfect_days} ngày")
 m3.metric("Ngày có tiến độ", f"{active_days}/{len(days) or 30} ngày")
+
+# ---------------- Adaptive AI: Tự động giảm khối lượng khi miss quá nhiều trong tháng ----------------
+def _apply_local_calendar_reduction(pct: int) -> int:
+    """Giảm thời lượng/số đầu việc các nhiệm vụ thường sắp tới trên lịch local khi kích hoạt giảm tải."""
+    if pct <= 0:
+        return 0
+    factor = (100 - pct) / 100.0
+    changed = 0
+    today_str = today.isoformat()
+    for item in st.session_state.get("calendar_tasks", []):
+        if str(item.get("date", "")) < today_str:
+            continue
+        tot = int(item.get("total_count", 1))
+        dn = int(item.get("done_count", 0))
+        if tot > 0 and dn >= tot:
+            continue
+        if "[Giảm tải" not in str(item.get("title", "")):
+            item["title"] = f"{item.get('title', 'Nhiệm vụ')} [Giảm tải -{pct}%]"
+        if item.get("estimated_minutes"):
+            item["estimated_minutes"] = max(10, int(round(int(item["estimated_minutes"]) * factor / 5.0) * 5))
+        if tot > 1:
+            item["total_count"] = max(1, int(round(tot * factor)))
+        changed += 1
+    if changed > 0:
+        save_calendar_tasks(st.session_state.calendar_tasks, user)
+    return changed
+
+
+try:
+    monthly_health = (api.get_monthly_workload_health(lookback_days=30) if hasattr(api, "get_monthly_workload_health") else api._request("GET", "/planner/monthly-health?lookback_days=30")) or {}
+except Exception:
+    monthly_health = {}
+
+# Cộng thêm các nhiệm vụ quá khứ bị lỡ trên lịch local trong 30 ngày qua
+_win_start_iso = (today - timedelta(days=30)).isoformat()
+_today_iso_mt = today.isoformat()
+_local_past = [
+    x for x in st.session_state.get("calendar_tasks", [])
+    if _win_start_iso <= str(x.get("date", "")) < _today_iso_mt and not str(x.get("id", "")).startswith("api_")
+]
+_local_missed = sum(1 for x in _local_past if int(x.get("done_count", 0)) < max(1, int(x.get("total_count", 1))))
+
+_api_missed = int(monthly_health.get("missed_count", 0))
+_api_eval = int(monthly_health.get("total_evaluated", 0))
+_total_missed_30d = _api_missed + _local_missed
+_total_eval_30d = _api_eval + len(_local_past)
+_miss_rate_30d = round((_total_missed_30d / _total_eval_30d) * 100, 1) if _total_eval_30d > 0 else 0.0
+_is_overloaded_month = bool(monthly_health.get("triggered")) or (_total_missed_30d >= 3) or (_total_eval_30d > 0 and _miss_rate_30d >= 35.0)
+_suggest_pct = int(monthly_health.get("reduction_percent") or (35 if (_miss_rate_30d >= 55 or _total_missed_30d >= 6) else 20))
+
+with st.container(key="auto_throttle_monthly_panel", border=True):
+    c_ai_l, c_ai_r = st.columns([3.4, 1.3], vertical_alignment="center")
+    with c_ai_l:
+        if _is_overloaded_month:
+            st.markdown(
+                f"#### ⚡ AI phát hiện quá tải trong 30 ngày qua — Khuyến nghị giảm {_suggest_pct}% khối lượng"
+            )
+            st.caption(
+                f"Bạn đã lỡ **{_total_missed_30d}/{_total_eval_30d} nhiệm vụ** ({_miss_rate_30d:.0f}%). "
+                "Hệ thống có thể tự động giảm thời lượng & mục tiêu các nhiệm vụ mềm sắp tới và **giữ nguyên 100% Hard Habit** để tránh bỏ cuộc."
+            )
+        else:
+            st.markdown("#### 🛡️ Cơ chế AI Tự động Giảm tải Theo Tháng (Anti-Burnout)")
+            st.caption(
+                f"30 ngày qua bạn mới lỡ **{_total_missed_30d}/{_total_eval_30d} nhiệm vụ** ({_miss_rate_30d:.0f}%). "
+                "Khi tỷ lệ miss đạt **≥ 35%** hoặc **≥ 3 nhiệm vụ**, AI sẽ tự động kích hoạt giảm 20–35% khối lượng nhiệm vụ mềm sắp tới."
+            )
+    with c_ai_r:
+        btn_text = f"⚡ Tự động giảm tải -{_suggest_pct}%" if _is_overloaded_month else "⚡ Chạy giảm tải ngay"
+        if st.button(btn_text, type="primary" if _is_overloaded_month else "secondary", key="btn_run_monthly_throttle", width="stretch"):
+            with st.spinner("AI đang cân bằng lại khối lượng nhiệm vụ sắp tới…"):
+                try:
+                    adj_res = api.trigger_monthly_auto_adjust(lookback_days=30, force=True) if hasattr(api, "trigger_monthly_auto_adjust") else api._request("POST", "/planner/auto-adjust-monthly?lookback_days=30&force=true")
+                except Exception as exc:
+                    st.error(f"Không thể gọi AI giảm tải: {exc}")
+                else:
+                    pct_used = int(adj_res.get("reduction_percent") or _suggest_pct or 25)
+                    local_cnt = _apply_local_calendar_reduction(pct_used)
+                    st.session_state["monthly_throttle_result"] = {
+                        "api": adj_res,
+                        "local_adjusted": local_cnt,
+                        "pct": pct_used,
+                    }
+                    st.rerun()
+
+    if thr_res := st.session_state.get("monthly_throttle_result"):
+        api_r = thr_res.get("api") or {}
+        st.success(
+            f"✅ {api_r.get('summary_message', 'Đã tự động giảm tải thành công!')} "
+            + (f"(Đồng bộ giảm thêm {thr_res['local_adjusted']} nhiệm vụ trên lịch tháng)" if thr_res.get("local_adjusted") else "")
+        )
+        preview = api_r.get("adjusted_preview") or []
+        if preview:
+            with st.expander(f"Xem chi tiết {len(preview)} nhiệm vụ vừa được AI giảm tải", expanded=True):
+                for item in preview:
+                    st.markdown(
+                        f"- **{escape(str(item.get('title', '')))}** (`{item.get('due_date', '')}`): "
+                        f"`{item.get('before_minutes')}p → {item.get('after_minutes')}p` · "
+                        f"Mục tiêu `{item.get('before_target')} → {item.get('after_target')} {item.get('unit', '')}`"
+                    )
 
 st.markdown(
     '<div class="section-heading"><span class="section-dot"></span><h2 style="margin:0">Bảng trạng thái 30 ngày</h2></div>',
@@ -519,22 +653,20 @@ def add_task_dialog() -> None:
             height=85,
             placeholder="Chi tiết công việc cần thực hiện...",
         )
-        c_d, c_n = st.columns([1.4, 1])
+        c_d, c_m, c_n = st.columns([1.3, 1.0, 1.0])
         with c_d:
             task_date = st.date_input("Ngày thực hiện", value=default_date)
+        with c_m:
+            est_mins = st.number_input("Thời lượng (phút)", min_value=5, max_value=300, value=30, step=5)
         with c_n:
-            total_steps = st.number_input("Số đầu việc nhỏ", min_value=0, max_value=20, value=1, step=1)
+            total_steps = st.number_input("Số đầu việc nhỏ", min_value=1, max_value=20, value=1, step=1)
         selected_tags = st.multiselect(
             "Nhãn phân loại",
             options=TAG_OPTIONS,
-            default=["Deadline", "Học tập"],
+            default=["Học tập"],
         )
-        pin_today = st.checkbox(
-            "Cập nhật vào trang Nhiệm vụ hôm nay",
-            value=True,
-            help="Tự động đồng bộ nhiệm vụ này sang danh sách Daily To-Do List ở trang Nhiệm vụ hôm nay.",
-        )
-        submitted = st.form_submit_button("Lưu vào lịch", type="primary", use_container_width=True)
+        st.caption("Nhiệm vụ có ngày thực hiện trùng với hôm nay sẽ tự động hiển thị ở trang Nhiệm vụ hôm nay và hết hạn khi sang ngày mới.")
+        submitted = st.form_submit_button("Lưu vào lịch", type="primary", width="stretch")
 
     if submitted:
         if not task_title.strip():
@@ -549,32 +681,193 @@ def add_task_dialog() -> None:
                 "tags": selected_tags or ["Học tập"],
                 "done_count": 0,
                 "total_count": int(total_steps),
-                "pin_today": bool(pin_today or task_date == today),
+                "estimated_minutes": int(est_mins),
+                "pin_today": False,
             }
         )
-        save_calendar_tasks(st.session_state.calendar_tasks)
+        save_calendar_tasks(st.session_state.calendar_tasks, user)
         st.session_state.cal_year = task_date.year
         st.session_state.cal_month = task_date.month
         st.rerun()
 
 
-# Thanh tiêu đề lịch: "📅 Tháng 12, 2026" bên trái | "+ Thêm nhiệm vụ", "Hôm nay", "<", ">" bên phải
-nav_left, nav_add, nav_today, nav_prev, nav_next = st.columns([3.8, 1.35, 0.9, 0.45, 0.45], vertical_alignment="center")
+@st.dialog("🚀 Chèn dự án gấp (Deadline 30 ngày)")
+def inject_project_dialog() -> None:
+    st.caption(
+        "AI sẽ tự chia dự án thành 4 pha kỹ thuật rải đều theo ngày, giữ nguyên 100% Hard Habit và tự động giảm 40% khối lượng các Task mềm để chống cháy lịch."
+    )
+    with st.form("inject_project_ui_form"):
+        proj_title = st.text_input(
+            "Tên dự án đột xuất",
+            value="Hoàn thiện Đồ án AI Personal OS trong 30 ngày",
+            placeholder="VD: Đồ án cuối kỳ, Dự án Web 30 ngày...",
+        )
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            proj_pillar = st.selectbox(
+                "Trụ cột",
+                options=[(2, "📚 Trí tuệ & Tri thức"), (1, "💼 Tài chính & Sự nghiệp"), (3, "🏋️ Sức khỏe"), (4, "🤝 Gia đình")],
+                format_func=lambda x: x[1],
+            )
+        with c2:
+            proj_hours = st.number_input("Tổng giờ ước tính", min_value=5, max_value=300, value=45, step=5)
+        with c3:
+            proj_days = st.number_input("Deadline (ngày)", min_value=3, max_value=180, value=30, step=1)
+        auto_throttle = st.checkbox(
+            "⚡ Tự động giảm 40% các Task mềm (giữ nguyên 100% Hard Habit)",
+            value=True,
+        )
+        submitted = st.form_submit_button("🚀 Chèn dự án & Cân bằng lịch ngay", type="primary", width="stretch")
+
+    if submitted:
+        if not proj_title.strip():
+            st.warning("Vui lòng nhập tên dự án.")
+            return
+        with st.spinner("AI đang phân rã 4 pha kỹ thuật & giảm tải 40% task mềm…"):
+            try:
+                res = api._request(
+                    "POST",
+                    "/planner/inject-project",
+                    json={
+                        "pillar_id": int(proj_pillar[0]),
+                        "project_title": proj_title.strip(),
+                        "total_estimated_hours": float(proj_hours),
+                        "deadline_days": int(proj_days),
+                        "auto_throttle_elastic_tasks": bool(auto_throttle),
+                    },
+                )
+            except Exception as exc:
+                st.error(f"Không thể chèn dự án: {exc}")
+                return
+
+        # Đồng bộ trực quan ngay lên Lịch Tháng & lưu lại chi tiết trước -> sau
+        local_reduced_details = []
+        if auto_throttle:
+            today_str_inj = today.isoformat()
+            for item in st.session_state.get("calendar_tasks", []):
+                if str(item.get("date", "")) < today_str_inj:
+                    continue
+                tot_i = int(item.get("total_count", 1))
+                dn_i = int(item.get("done_count", 0))
+                if tot_i > 0 and dn_i >= tot_i:
+                    continue
+                orig_t = str(item.get("title", "Nhiệm vụ"))
+                old_m = int(item.get("estimated_minutes") or 30)
+                new_m = max(10, int(round(old_m * 0.6 / 5.0) * 5))
+                item["estimated_minutes"] = new_m
+                if "[Giảm tải" not in orig_t:
+                    item["title"] = f"{orig_t} [Giảm tải -40%]"
+                local_reduced_details.append({
+                    "title": orig_t,
+                    "due_date": str(item.get("date", "")),
+                    "before_minutes": old_m,
+                    "after_minutes": new_m,
+                    "before_target": tot_i,
+                    "after_target": max(1, int(round(tot_i * 0.6))) if tot_i > 1 else tot_i,
+                    "unit": "việc",
+                })
+                if tot_i > 1:
+                    item["total_count"] = max(1, int(round(tot_i * 0.6)))
+        local_reduced = len(local_reduced_details)
+        daily_proj_mins = max(30, int(round((float(proj_hours) * 60.0) / max(1, int(proj_days)) / 5.0) * 5))
+        phases = [
+            "Pha 1: Khởi động & thiết kế kiến trúc",
+            "Pha 2: Phát triển tính năng lõi",
+            "Pha 3: Tích hợp & kiểm thử",
+        ]
+        for d_off in range(3):
+            d_iso = (today + timedelta(days=d_off)).isoformat()
+            st.session_state.calendar_tasks.append(
+                {
+                    "id": f"proj_{d_off}_{today.isoformat()}_{len(st.session_state.calendar_tasks)}",
+                    "date": d_iso,
+                    "title": f"🚀 {proj_title.strip()[:38]} ({phases[d_off][:18]}…)",
+                    "description": f"{phases[d_off]} — Dự án gấp {int(proj_days)} ngày ({int(proj_hours)}h).",
+                    "tags": ["Deadline", "Công việc"],
+                    "done_count": 0,
+                    "total_count": 1,
+                    "estimated_minutes": daily_proj_mins,
+                    "pin_today": False,
+                }
+            )
+        save_calendar_tasks(st.session_state.calendar_tasks, user)
+        st.session_state["inject_project_result"] = {
+            "api": res or {},
+            "title": proj_title.strip(),
+            "local_reduced": local_reduced,
+            "local_reduced_details": local_reduced_details,
+            "daily_mins": daily_proj_mins,
+        }
+        st.rerun()
+
+
+if inj_res := st.session_state.get("inject_project_result"):
+    api_inj = inj_res.get("api") or {}
+    msg_inj = api_inj.get("message") or api_inj.get("rebalancing_summary") or (
+        f"Đã chèn dự án '{inj_res.get('title', '')}' (~{inj_res.get('daily_mins', 90)} phút/ngày), "
+        "bảo vệ 100% Hard Habit và tự động giảm 40% các Task mềm trong 30 ngày!"
+    )
+    with st.container(border=True):
+        st.success(f"🚀 **Chèn dự án thành công!** {msg_inj}")
+
+        api_throttled = list(api_inj.get("throttled_details") or [])
+        local_throttled = list(inj_res.get("local_reduced_details") or [])
+        all_throttled = api_throttled + local_throttled
+        all_protected = list(api_inj.get("protected_details") or [])
+
+        det_l, det_r = st.columns(2, gap="medium")
+        with det_l:
+            st.markdown(f"##### 📉 Đã tự động giảm tải -40% ({len(all_throttled)} nhiệm vụ mềm)")
+            if all_throttled:
+                for it in all_throttled[:8]:
+                    st.markdown(
+                        f"- **{escape(str(it.get('title', '')))}** (`{it.get('due_date', '')}`): "
+                        f"⏳ `{it.get('before_minutes')}p → {it.get('after_minutes')}p` "
+                        f"· Chỉ tiêu `{it.get('before_target')} → {it.get('after_target')} {it.get('unit', '')}`"
+                    )
+            else:
+                st.caption("Không có nhiệm vụ mềm nào trong 30 ngày tới cần giảm.")
+        with det_r:
+            st.markdown(f"##### 🛡️ Giữ nguyên 100% không bị cắt ({api_inj.get('hard_habits_protected', len(all_protected))} Hard Habit)")
+            if all_protected:
+                for hp in all_protected[:8]:
+                    st.markdown(
+                        f"- 📌 **{escape(str(hp.get('title', '')))}** (`{hp.get('due_date', '')}`): "
+                        f"⏳ `{hp.get('estimated_minutes')}p` *(Giữ nguyên 100%)*"
+                    )
+            else:
+                st.caption("Chưa có Hard Habit nào trong 30 ngày tới.")
+
+        l1, l2, l3 = st.columns([1.4, 1.4, 0.8])
+        with l1:
+            st.page_link("pages/Dashboard.py", label="Xem ngay ở Nhiệm vụ hôm nay →", icon="🚀", width="stretch")
+        with l2:
+            st.page_link("pages/Goal_Hierarchy.py", label="Xem 4 pha ở Mục tiêu 4 cấp →", icon="🌌", width="stretch")
+        with l3:
+            if st.button("Đóng thông báo", key="btn_close_inj_banner", width="stretch"):
+                st.session_state.pop("inject_project_result", None)
+                st.rerun()
+
+# Thanh tiêu đề lịch: "📅 Tháng 12, 2026" bên trái | "🚀 Chèn dự án gấp", "+ Thêm nhiệm vụ", "Hôm nay", "<", ">" bên phải
+nav_left, nav_proj, nav_add, nav_today, nav_prev, nav_next = st.columns([2.9, 1.35, 1.25, 0.8, 0.42, 0.42], vertical_alignment="center")
 with nav_left:
     st.markdown(
         f'<div class="cal-title-row">🌙 Tháng {st.session_state.cal_month}, {st.session_state.cal_year}</div>',
         unsafe_allow_html=True,
     )
+with nav_proj:
+    if st.button("🚀 Chèn dự án gấp", type="secondary", width="stretch", key="btn_open_inject_proj", help="Chèn dự án đột xuất 30 ngày & tự giảm 40% task mềm"):
+        inject_project_dialog()
 with nav_add:
-    if st.button("＋ Thêm nhiệm vụ", type="primary", use_container_width=True, key="btn_open_add_task"):
+    if st.button("＋ Thêm nhiệm vụ", type="primary", width="stretch", key="btn_open_add_task"):
         add_task_dialog()
 with nav_today:
-    if st.button("Hôm nay", use_container_width=True, key="btn_cal_today"):
+    if st.button("Hôm nay", width="stretch", key="btn_cal_today"):
         st.session_state.cal_year = today.year
         st.session_state.cal_month = today.month
         st.rerun()
 with nav_prev:
-    if st.button("‹", use_container_width=True, key="btn_cal_prev"):
+    if st.button("‹", width="stretch", key="btn_cal_prev"):
         if st.session_state.cal_month == 1:
             st.session_state.cal_month = 12
             st.session_state.cal_year -= 1
@@ -582,7 +875,7 @@ with nav_prev:
             st.session_state.cal_month -= 1
         st.rerun()
 with nav_next:
-    if st.button("›", use_container_width=True, key="btn_cal_next"):
+    if st.button("›", width="stretch", key="btn_cal_next"):
         if st.session_state.cal_month == 12:
             st.session_state.cal_month = 1
             st.session_state.cal_year += 1
@@ -613,20 +906,29 @@ for week in cal_weeks:
         day_cards: List[str] = []
         for task in tasks_by_date.get(d_obj.isoformat(), []):
             t_title = escape(str(task.get("title", "")))
-            tags_html = "".join(
+            tot = int(task.get("total_count", 1))
+            dn = int(task.get("done_count", 0))
+            is_done_t = (tot > 0 and dn >= tot) or bool(task.get("completed"))
+            is_missed_t = (d_obj < today) and (not is_done_t)
+            mins_t = int(task.get("estimated_minutes") or 0)
+
+            miss_badge = '<span class="cal-badge-miss">⚠ MISS</span>' if is_missed_t else ""
+            dur_badge = f'<span class="cal-dur-pill">⏳ {mins_t}p</span>' if mins_t > 0 else ""
+            tags_html = miss_badge + dur_badge + "".join(
                 f'<span class="cal-tag {TAG_STYLE_MAP.get(str(tag), "cal-tag-purple")}">{escape(str(tag))}</span>'
                 for tag in (task.get("tags") or [])
             )
-            tot = int(task.get("total_count", 0))
-            dn = int(task.get("done_count", 0))
             check_html = ""
-            if tot > 0:
-                chk_cls = "cal-check done" if dn >= tot else "cal-check"
-                chk_icon = "☑" if dn >= tot else "☐"
+            if is_missed_t:
+                check_html = f'<div class="cal-check missed">✕ Bị lỡ ({dn}/{max(1, tot)})</div>'
+            elif tot > 0:
+                chk_cls = "cal-check done" if is_done_t else "cal-check"
+                chk_icon = "☑" if is_done_t else "☐"
                 check_html = f'<div class="{chk_cls}">{chk_icon} {dn}/{tot}</div>'
 
+            card_cls = "cal-task-card missed" if is_missed_t else "cal-task-card"
             day_cards.append(
-                f'<div class="cal-task-card">'
+                f'<div class="{card_cls}">'
                 f'<div class="cal-task-title">{t_title}</div>'
                 f'<div class="cal-tag-row">{tags_html}</div>'
                 f'{check_html}'
@@ -680,18 +982,21 @@ with st.expander(f"🚀 Quản lý nhiệm vụ trong Tháng {st.session_state.c
             c1, c2, c3 = st.columns([3.8, 1.1, 0.6], vertical_alignment="center")
             with c1:
                 tags_txt = " · ".join(t.get("tags") or [])
-                st.markdown(f"**{escape(t['title'])}** &nbsp; `{t['date']}` · *{escape(tags_txt)}*")
+                is_miss_row = (str(t.get("date", "")) < today.isoformat()) and (not is_done)
+                miss_prefix = "🔴 **[MISS]** " if is_miss_row else ""
+                dur_txt = f" · ⏳ `{int(t['estimated_minutes'])}p`" if int(t.get("estimated_minutes") or 0) > 0 else ""
+                st.markdown(f"{miss_prefix}**{escape(t['title'])}** &nbsp; `{t['date']}`{dur_txt} · *{escape(tags_txt)}*")
             with c2:
                 btn_lbl = "🌟 Đã xong" if is_done else "Đánh dấu xong"
-                if st.button(btn_lbl, key=f"toggle_{tid}", use_container_width=True):
+                if st.button(btn_lbl, key=f"toggle_{tid}", width="stretch"):
                     t["total_count"] = tot
                     t["done_count"] = 0 if is_done else tot
-                    save_calendar_tasks(st.session_state.calendar_tasks)
+                    save_calendar_tasks(st.session_state.calendar_tasks, user)
                     st.rerun()
             with c3:
-                if st.button("✕", key=f"del_{tid}", use_container_width=True, help="Xóa nhiệm vụ"):
+                if st.button("✕", key=f"del_{tid}", width="stretch", help="Xóa nhiệm vụ"):
                     st.session_state.calendar_tasks = [
                         item for item in st.session_state.calendar_tasks if item["id"] != tid
                     ]
-                    save_calendar_tasks(st.session_state.calendar_tasks)
+                    save_calendar_tasks(st.session_state.calendar_tasks, user)
                     st.rerun()

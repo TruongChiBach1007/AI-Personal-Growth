@@ -348,6 +348,50 @@ class APIClient:
             "POST", f"/tasks/{task_id}/progress",
             json={"completed_value": target_value, "status": "completed"},
         )
+
+    def uncomplete_task(self, task_id: int) -> Dict[str, Any]:
+        """Chuyển nhiệm vụ từ đã hoàn thành về chưa hoàn thành (POST /tasks/{id}/progress)."""
+        if self.use_mock:
+            return {"status": "pending"}
+        return self._request(
+            "POST", f"/tasks/{task_id}/progress",
+            json={"completed_value": 0.0, "status": "pending"},
+        )
+
+    def get_monthly_workload_health(self, lookback_days: int = 30) -> Dict[str, Any]:
+        """Kiểm tra tỷ lệ miss 30 ngày gần nhất (GET /planner/monthly-health)."""
+        if self.use_mock:
+            return {
+                "triggered": False,
+                "severity": "ok",
+                "missed_count": 0,
+                "total_evaluated": 0,
+                "miss_rate_percent": 0.0,
+                "reduction_percent": 0,
+                "adjusted_tasks_count": 0,
+                "protected_hard_habits_count": 0,
+                "saved_minutes_total": 0,
+                "summary_message": "Chế độ dữ liệu mẫu.",
+                "adjusted_preview": [],
+            }
+        return self._request("GET", f"/planner/monthly-health?lookback_days={lookback_days}")
+
+    def trigger_monthly_auto_adjust(self, lookback_days: int = 30, force: bool = False) -> Dict[str, Any]:
+        """Kích hoạt AI tự động giảm tải nhiệm vụ mềm sắp tới (POST /planner/auto-adjust-monthly)."""
+        if self.use_mock:
+            return {
+                "triggered": True,
+                "reduction_percent": 25,
+                "adjusted_tasks_count": 3,
+                "protected_hard_habits_count": 1,
+                "saved_minutes_total": 45,
+                "summary_message": "AI đã tự động giảm 25% khối lượng cho 3 nhiệm vụ mềm sắp tới.",
+                "adjusted_preview": [],
+            }
+        return self._request(
+            "POST",
+            f"/planner/auto-adjust-monthly?lookback_days={lookback_days}&force={'true' if force else 'false'}",
+        )
         # --- AI PLANNER (draft → sửa → xác nhận) ---
     def planner_draft(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Sinh bản nháp mục tiêu bằng AI, chưa ghi DB (POST /planner/draft)."""

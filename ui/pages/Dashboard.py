@@ -42,7 +42,7 @@ for _ct in st.session_state.get("calendar_tasks", []):
     _ct_id = str(_ct.get("id", ""))
     if _ct_id in _existing_ids or _ct_id.startswith("api_"):
         continue
-    if _ct.get("date") == _today_iso or _ct.get("pin_today"):
+    if _ct.get("date") == _today_iso:
         _tot = int(_ct.get("total_count", 1))
         _dn = int(_ct.get("done_count", 0))
         _is_done = (_tot > 0 and _dn >= _tot) or bool(_ct.get("completed"))
@@ -53,7 +53,7 @@ for _ct in st.session_state.get("calendar_tasks", []):
                 "title": str(_ct.get("title") or "Nhiệm vụ"),
                 "description": str(_ct.get("description") or "").strip(),
                 "pillar": ", ".join(str(x) for x in _tags),
-                "is_hard_habit": "Deadline" in _tags,
+                "is_hard_habit": False,
                 "status": "completed" if _is_done else "pending",
                 "estimated_minutes": int(_ct.get("estimated_minutes") or 0),
                 "evidence_required": False,
@@ -216,6 +216,45 @@ st.markdown(
         border: 1.8px solid rgba(148, 163, 224, 0.45);
         color: transparent;
     }
+    /* Nút ô vuông tích hoàn thành cỡ lớn ở đầu mỗi dòng nhiệm vụ */
+    [data-testid="stHorizontalBlock"]:has(.dt-row-marker) > [data-testid="stColumn"]:first-child button {
+        width: 36px !important;
+        min-width: 36px !important;
+        max-width: 36px !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        padding: 0 !important;
+        border-radius: 10px !important;
+        font-size: 1.25rem !important;
+        font-weight: 900 !important;
+        line-height: 1 !important;
+        margin: 0 auto !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        transition: all 0.16s ease !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(.dt-row-marker):not(:has(.dt-row-done-marker)) > [data-testid="stColumn"]:first-child button {
+        background: rgba(15, 23, 42, 0.88) !important;
+        border: 2.2px solid rgba(148, 163, 224, 0.62) !important;
+        color: transparent !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(.dt-row-marker):not(:has(.dt-row-done-marker)) > [data-testid="stColumn"]:first-child button:hover {
+        border-color: #38bdf8 !important;
+        background: rgba(56, 189, 248, 0.16) !important;
+        box-shadow: 0 0 14px rgba(56, 189, 248, 0.35) !important;
+        transform: scale(1.06);
+    }
+    [data-testid="stHorizontalBlock"]:has(.dt-row-done-marker) > [data-testid="stColumn"]:first-child button {
+        background: linear-gradient(135deg, #10b981 0%, #34d399 100%) !important;
+        border: 2px solid #6ee7b7 !important;
+        color: #052e16 !important;
+        box-shadow: 0 0 14px rgba(16, 185, 129, 0.5) !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(.dt-row-done-marker) > [data-testid="stColumn"]:first-child button:hover {
+        filter: brightness(1.08);
+        transform: scale(1.06);
+    }
 
     .dt-meta-row {
         display: flex;
@@ -264,10 +303,13 @@ st.markdown(
         display: none;
     }
     .dt-title {
-        font-size: 0.92rem;
-        font-weight: 650;
-        color: #f1f5ff;
-        line-height: 1.38;
+        font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+        font-size: 1.18rem;
+        font-weight: 800;
+        color: #ffffff;
+        letter-spacing: -0.015em;
+        line-height: 1.35;
+        text-shadow: 0 1px 10px rgba(125, 211, 252, 0.22);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -510,14 +552,17 @@ def evidence_dialog(task: dict) -> None:
     st.caption("Tải ảnh minh chứng để AI xác nhận. Khi được chấp nhận, nhiệm vụ sẽ chuyển sang ĐÃ XONG.")
 
     file = st.file_uploader(
-        "Ảnh minh chứng",
+        "Tải ảnh kết quả / minh chứng",
         type=EVIDENCE_TYPES,
         key=f"ev_file_{task_id}",
-        help="Tối đa 10 MB. Ảnh rõ nét, thấy rõ nội dung hoàn thành sẽ được chấp nhận nhanh hơn.",
+        help="Tối đa 10 MB. Ảnh rõ nét, thấy rõ nội dung hoàn thành sẽ được AI Vision xác nhận nhanh hơn.",
     )
 
+    if file is not None:
+        st.image(file, caption=f"📷 Ảnh đã chọn: {file.name}", use_container_width=True)
+
     if st.button(
-        "Gửi minh chứng",
+        "🤖 Gửi AI Vision kiểm tra",
         type="primary",
         disabled=file is None,
         key=f"ev_send_{task_id}",
@@ -593,7 +638,7 @@ def add_today_task_dialog() -> None:
         selected_tags = st.multiselect(
             "Nhãn phân loại",
             options=TAG_OPTIONS,
-            default=["Deadline", "Học tập"],
+            default=["Học tập"],
         )
         submitted = st.form_submit_button("Lưu nhiệm vụ hôm nay", type="primary", use_container_width=True)
 
@@ -613,7 +658,7 @@ def add_today_task_dialog() -> None:
                 "done_count": 0,
                 "total_count": int(total_steps),
                 "estimated_minutes": int(est_mins),
-                "pin_today": True,
+                "pin_today": False,
             }
         )
         save_calendar_tasks(cal_list, user)
@@ -625,7 +670,31 @@ def add_today_task_dialog() -> None:
 render_greeting_streak_header(user, tasks, tracker_data)
 
 if flash := st.session_state.pop("todo_flash", None):
-    st.toast(f"Đã xác nhận: {flash}", icon="🌟")
+    toast_msg = flash if str(flash).startswith("Đã ") else f"Đã xác nhận: {flash}"
+    st.toast(toast_msg, icon="🌟")
+
+# Kiểm tra tự động tình trạng miss nhiệm vụ 30 ngày qua -> hiện cảnh báo giảm tải ngay đầu trang
+try:
+    _m_health = api.get_monthly_workload_health(lookback_days=30) or {}
+except Exception:
+    _m_health = {}
+
+if _m_health.get("triggered"):
+    _b_col1, _b_col2 = st.columns([4.2, 1.3], vertical_alignment="center")
+    with _b_col1:
+        st.warning(
+            f"⚡ **AI phát hiện bạn đã lỡ {_m_health.get('missed_count', 0)}/{_m_health.get('total_evaluated', 0)} nhiệm vụ "
+            f"({_m_health.get('miss_rate_percent', 0)}%) trong 30 ngày qua.** "
+            f"Khuyến nghị tự động giảm **{_m_health.get('reduction_percent', 20)}%** khối lượng nhiệm vụ mềm sắp tới (giữ 100% Hard Habit)."
+        )
+    with _b_col2:
+        if st.button("⚡ Giảm tải ngay", type="primary", key="btn_dash_auto_throttle", use_container_width=True):
+            try:
+                _res_adj = api.trigger_monthly_auto_adjust(lookback_days=30, force=False)
+                st.session_state["todo_flash"] = f"Đã tự động giảm {_res_adj.get('reduction_percent', 20)}% tải cho {_res_adj.get('adjusted_tasks_count', 0)} nhiệm vụ!"
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Lỗi giảm tải tự động: {exc}")
 
 left_col, right_col = st.columns([1.72, 1], gap="large")
 
@@ -683,7 +752,7 @@ with left_col:
                 if is_active:
                     first_pending_marked = True
 
-                col_chk, col_body, col_act = st.columns([0.45, 5.2, 1.15], vertical_alignment="center")
+                col_chk, col_body, col_act = st.columns([0.58, 5.02, 1.2], vertical_alignment="center")
 
                 with col_chk:
                     markers = '<span class="dt-row-marker"></span>'
@@ -691,9 +760,34 @@ with left_col:
                         markers += '<span class="dt-row-done-marker"></span>'
                     elif is_active:
                         markers += '<span class="dt-row-active-marker"></span>'
-                    chk_cls = "dt-check-box done" if done else "dt-check-box pending"
-                    chk_sym = "✓" if done else ""
-                    st.markdown(f'{markers}<div class="{chk_cls}">{chk_sym}</div>', unsafe_allow_html=True)
+                    st.markdown(markers, unsafe_allow_html=True)
+                    chk_lbl = "✓" if done else " "
+                    chk_help = (
+                        "Bấm để chuyển về chưa hoàn thành"
+                        if done
+                        else "Bấm để nộp ảnh minh chứng / đánh dấu hoàn thành"
+                    )
+                    if st.button(chk_lbl, key=f"chk_btn_{tid}", help=chk_help):
+                        if not done:
+                            evidence_dialog(task)
+                        else:
+                            if task.get("source") == "calendar":
+                                for _ct in st.session_state.get("calendar_tasks", []):
+                                    if str(_ct.get("id")) == str(tid):
+                                        _ct["done_count"] = 0
+                                        _ct["completed"] = False
+                                        break
+                                save_calendar_tasks(st.session_state.get("calendar_tasks", []), user)
+                                st.session_state["todo_flash"] = f"Đã chuyển về chưa hoàn thành: {task.get('title', 'Nhiệm vụ')}"
+                                st.rerun()
+                            else:
+                                try:
+                                    api.uncomplete_task(tid)
+                                except Exception as exc:
+                                    st.error(f"Không thể cập nhật trạng thái nhiệm vụ: {exc}")
+                                else:
+                                    st.session_state["todo_flash"] = f"Đã chuyển về chưa hoàn thành: {task.get('title', 'Nhiệm vụ')}"
+                                    st.rerun()
 
                 with col_body:
                     pillar = escape(str(task.get("pillar") or "Nhiệm vụ"))
@@ -756,13 +850,21 @@ with left_col:
                     )
 
                 with col_act:
-                    if done:
-                        st.markdown('<div class="dt-ai-done">AI ✓</div>', unsafe_allow_html=True)
-                    else:
-                        btn_label = "Minh chứng" if task.get("evidence_required") else "Thực hiện"
-                        btn_type = "primary" if is_active else "secondary"
-                        if st.button(btn_label, type=btn_type, key=f"act_{tid}", use_container_width=True):
+                    is_cal_task = task.get("source") == "calendar"
+                    if is_cal_task:
+                        if st.button("🗑️ Xóa", key=f"del_today_{tid}", use_container_width=True, help="Xóa nhiệm vụ này"):
+                            st.session_state.calendar_tasks = [
+                                _item for _item in st.session_state.get("calendar_tasks", [])
+                                if str(_item.get("id")) != str(tid)
+                            ]
+                            save_calendar_tasks(st.session_state.calendar_tasks, user)
+                            st.session_state["todo_flash"] = f"Đã xóa nhiệm vụ: {task.get('title', '')}"
+                            st.rerun()
+                    elif task.get("evidence_required") and not done:
+                        if st.button("📷 Minh chứng", key=f"act_{tid}", use_container_width=True, help="Gửi ảnh minh chứng cho AI xác nhận"):
                             evidence_dialog(task)
+                    elif done:
+                        st.markdown('<div class="dt-ai-done">Đã xong ✓</div>', unsafe_allow_html=True)
 
 
 

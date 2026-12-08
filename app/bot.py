@@ -244,6 +244,16 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # Gỡ telegram_chat_id khỏi tài khoản cũ (nếu Telegram này từng liên kết tài khoản khác) để tránh lỗi UNIQUE
+        prev_users = session.exec(
+            select(User).where(User.telegram_chat_id == chat_id, User.id != user.id)
+        ).all()
+        for pu in prev_users:
+            pu.telegram_chat_id = None
+            session.add(pu)
+        if prev_users:
+            session.flush()
+
         user.telegram_chat_id = chat_id
         user.telegram_link_code = None  # Xóa mã sau khi dùng
         session.add(user)
@@ -251,9 +261,31 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         session.refresh(user)
 
     await update.message.reply_text(
-        f"✅ Liên kết thành công với tài khoản *{user.full_name}* ({user.email})!\n"
-        "Gõ `/today` để xem danh sách công việc hôm nay của bạn.",
+        f"✅ *Liên kết thành công!* Chào mừng *{user.full_name}* ({user.email}) đến với AI Personal OS.\n\n"
+        "🔥 *Hãy cố gắng hoàn thành thật tốt các nhiệm vụ hôm nay nhé!* Chỉ cần giữ nhịp đều đặn mỗi ngày một chút, bạn sẽ tiến rất gần tới mục tiêu lớn của mình.",
         parse_mode=ParseMode.MARKDOWN,
+    )
+
+    # Tự động gửi ngay bảng nhiệm vụ trong ngày kèm nút bấm hoàn thành nhanh
+    tasks_data = fetch_today_tasks_api(user)
+    msg = format_today_telegram_message(tasks_data)
+    pending_tasks = [t for t in tasks_data if t.get("status") != "completed"]
+    keyboard = []
+    for t_item in pending_tasks[:5]:
+        prefix = "🔥" if t_item.get("is_hard_habit") else "✅"
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"{prefix} Xong: {t_item['title'][:28]} (ID: {t_item['id']})",
+                    callback_data=f"done_{t_item['id']}",
+                )
+            ]
+        )
+    reply_markup = InlineKeyboardMarkup(keyboard) if keyboard else None
+    await update.message.reply_text(
+        f"{msg}\n\n💪 _Cố lên nhé! Bấm nút bên dưới hoặc gửi ảnh minh chứng ngay khi bạn làm xong._",
+        parse_mode=ParseMode.MARKDOWN,
+        reply_markup=reply_markup,
     )
 
 

@@ -934,7 +934,7 @@ def execute_expert_chat_turn(
                 if req.force_generate_plan
                 else (
                     "CHẾ ĐỘ CHAT TỰ DO: Hãy trả lời tự nhiên, trực tiếp, đầy đủ vào đúng câu hỏi của người dùng trong `expert_reply_markdown`. "
-                    "Để `discovery_form=[]`, `proposed_plan=null`, `discovery_stage='free_chat'`, `readiness_score=50`. "
+                    "Để `discovery_form=[]`, `proposed_plan=null`, `discovery_stage='discovering'`, `readiness_score=50`. "
                     "KHÔNG nhắc tới trụ cột Tài chính hay Life Audit trừ khi người dùng chủ động hỏi."
                 )
             )

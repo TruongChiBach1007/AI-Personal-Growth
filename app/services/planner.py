@@ -730,6 +730,8 @@ def inject_adhoc_project_with_rebalancing(
     # Kiểm tra & Tự động điều tiết (Throttle) các task mềm trong khung 30 ngày, bảo vệ Hard Habits
     throttled_tasks_count = 0
     protected_hard_habits_count = 0
+    throttled_details: list[dict[str, Any]] = []
+    protected_details: list[dict[str, Any]] = []
     daily_limit_min = int(user.free_hours_per_day * 60)
 
     if req.auto_throttle_elastic_tasks:
@@ -741,17 +743,45 @@ def inject_adhoc_project_with_rebalancing(
                 Task.status == "pending"
             )
         ).all()
+        seen_protected_titles: set[str] = set()
+        seen_throttled_titles: set[str] = set()
         for et in existing_tasks:
             if et.is_hard_habit or et.priority_rank == 1:
                 protected_hard_habits_count += 1
+                clean_t = str(et.title or "").strip()
+                if clean_t not in seen_protected_titles and len(protected_details) < 12:
+                    seen_protected_titles.add(clean_t)
+                    protected_details.append({
+                        "title": clean_t,
+                        "due_date": str(et.due_date),
+                        "estimated_minutes": int(et.estimated_minutes or 0),
+                        "target_value": float(et.target_value or 1.0),
+                        "unit": et.unit,
+                    })
             else:
                 # Giảm nhẹ 40% thời lượng và khối lượng các task mềm để nhường chỗ cho dự án 30 ngày
-                et.estimated_minutes = max(15, int(et.estimated_minutes * 0.6))
-                et.target_value = round(max(1.0, et.target_value * 0.6), 1)
+                old_mins = int(et.estimated_minutes or 30)
+                new_mins = max(15, int(old_mins * 0.6))
+                old_target = float(et.target_value or 1.0)
+                new_target = round(max(0.5, old_target * 0.6), 1)
+                orig_title = str(et.title or "").strip()
+                et.estimated_minutes = new_mins
+                et.target_value = new_target
                 if "[Giảm tải nhường Sprint]" not in et.title:
                     et.title = f"{et.title} [Giảm tải nhường Sprint]"
                 session.add(et)
                 throttled_tasks_count += 1
+                if orig_title not in seen_throttled_titles and len(throttled_details) < 12:
+                    seen_throttled_titles.add(orig_title)
+                    throttled_details.append({
+                        "title": orig_title,
+                        "due_date": str(et.due_date),
+                        "before_minutes": old_mins,
+                        "after_minutes": new_mins,
+                        "before_target": old_target,
+                        "after_target": new_target,
+                        "unit": et.unit,
+                    })
 
     # Sinh task ngày cho dự án trong suốt 30 ngày
     created_project_tasks = []
@@ -792,6 +822,8 @@ def inject_adhoc_project_with_rebalancing(
         "daily_project_minutes": daily_project_minutes,
         "hard_habits_protected": protected_hard_habits_count,
         "elastic_tasks_throttled": throttled_tasks_count,
+        "protected_details": protected_details,
+        "throttled_details": throttled_details,
         "rebalancing_summary": (
             f"Đã chèn dự án '{req.project_title}' ({daily_project_minutes} phút/ngày trong {total_w} ngày làm việc). "
             f"Giữ nguyên 100% ({protected_hard_habits_count}) nhiệm vụ Hard Habit bắt buộc, và tự động giảm tải nhẹ "
@@ -949,3 +981,157 @@ def generate_weekly_review_commentary(metrics: WeeklyMetricsInput) -> dict[str, 
         "engine": "rule_based_verified"
     }
     return fallback_comment
+
+
+def auto_adjust_monthly_workload(
+    session: Session,
+    user: User,
+    lookback_days: int = 30,
+    miss_rate_threshold: float = 0.35,
+    min_missed_count: int = 3,
+    dry_run: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """
+    Quét lịch sử nhiệm vụ trong `lookback_days` ngày gần nhất (mặc định 30 ngày).
+    Nếu người dùng miss quá nhiều nhiệm vụ (tỷ lệ miss >= 35% hoặc >= 3 nhiệm vụ bị lỡ):
+    - Mức vừa (35%–54% hoặc 3–5 task miss): tự động giảm 20% thời lượng & mục tiêu các nhiệm vụ mềm sắp tới.
+    - Mức nặng (>= 55% hoặc >= 6 task miss): tự động giảm 35% thời lượng & mục tiêu các nhiệm vụ mềm sắp tới.
+    - Bảo vệ 100% các Hard Habit (is_hard_habit=True) không bị cắt giảm.
+    """
+    today = date.today()
+    window_start = today - timedelta(days=max(7, lookback_days))
+
+    past_tasks = list(
+        session.exec(
+            select(Task).where(
+                Task.user_id == user.id,
+                Task.due_date >= window_start,
+                Task.due_date < today,
+            )
+        ).all()
+    )
+    explicit_missed_today = list(
+        session.exec(
+            select(Task).where(
+                Task.user_id == user.id,
+                Task.due_date == today,
+                Task.status == "missed",
+            )
+        ).all()
+    )
+
+    evaluated = past_tasks + explicit_missed_today
+    total_evaluated = len(evaluated)
+    missed_tasks = [t for t in evaluated if t.status != "completed"]
+    missed_count = len(missed_tasks)
+    completed_count = total_evaluated - missed_count
+    miss_rate = (missed_count / total_evaluated) if total_evaluated > 0 else 0.0
+
+    triggered = force or (total_evaluated > 0 and (miss_rate >= miss_rate_threshold or missed_count >= min_missed_count))
+    if not triggered:
+        severity = "ok"
+        reduction_pct = 0
+    elif miss_rate >= 0.55 or missed_count >= 6:
+        severity = "severe"
+        reduction_pct = 35
+    else:
+        severity = "moderate"
+        reduction_pct = 20
+
+    if force and reduction_pct == 0:
+        severity = "moderate"
+        reduction_pct = 25
+
+    upcoming_tasks = list(
+        session.exec(
+            select(Task).where(
+                Task.user_id == user.id,
+                Task.due_date >= today,
+                Task.due_date <= today + timedelta(days=30),
+                Task.status == "pending",
+            )
+        ).all()
+    )
+    hard_habits = [t for t in upcoming_tasks if t.is_hard_habit]
+    soft_tasks = [t for t in upcoming_tasks if not t.is_hard_habit]
+
+    adjusted_preview: list[dict[str, Any]] = []
+    saved_minutes_total = 0
+    adjusted_count = 0
+
+    if triggered and reduction_pct > 0:
+        factor = (100 - reduction_pct) / 100.0
+        for t in soft_tasks:
+            # Tránh giảm tải lặp lại nhiều lần cùng một nhiệm vụ
+            already_reduced = "[Giảm tải" in (t.title or "")
+            if already_reduced and not force:
+                continue
+            old_mins = int(t.estimated_minutes or 30)
+            new_mins = max(10, int(round(old_mins * factor / 5.0) * 5))
+            old_target = float(t.target_value or 1.0)
+            new_target = round(max(0.5, old_target * factor), 1)
+            delta_mins = max(0, old_mins - new_mins)
+
+            if not dry_run:
+                t.estimated_minutes = new_mins
+                t.target_value = new_target
+                if "[Giảm tải" not in (t.title or ""):
+                    t.title = f"{t.title} [Giảm tải -{reduction_pct}%]"[:250]
+                t.incomplete_reason_note = (
+                    f"AI tự động giảm {reduction_pct}% khối lượng do miss {missed_count}/{total_evaluated} nhiệm vụ trong {lookback_days} ngày qua."
+                )
+                session.add(t)
+
+            saved_minutes_total += delta_mins
+            adjusted_count += 1
+            if len(adjusted_preview) < 8:
+                adjusted_preview.append(
+                    {
+                        "task_id": t.id,
+                        "title": t.title,
+                        "due_date": str(t.due_date),
+                        "before_minutes": old_mins,
+                        "after_minutes": new_mins,
+                        "before_target": old_target,
+                        "after_target": new_target,
+                        "unit": t.unit,
+                    }
+                )
+
+        if not dry_run and adjusted_count > 0:
+            session.commit()
+
+    if not triggered:
+        summary_msg = (
+            f"Nhịp độ 30 ngày qua đang ổn định (lỡ {missed_count}/{total_evaluated} nhiệm vụ · "
+            f"{miss_rate * 100:.0f}%). Chưa cần giảm tải."
+        )
+    elif dry_run:
+        summary_msg = (
+            f"Phát hiện lỡ {missed_count}/{total_evaluated} nhiệm vụ ({miss_rate * 100:.0f}%) trong {lookback_days} ngày qua. "
+            f"AI khuyến nghị tự động giảm {reduction_pct}% khối lượng cho {adjusted_count} nhiệm vụ mềm sắp tới "
+            f"(tiết kiệm ~{saved_minutes_total} phút, bảo vệ 100% {len(hard_habits)} Hard Habit)."
+        )
+    else:
+        summary_msg = (
+            f"AI đã tự động giảm {reduction_pct}% khối lượng cho {adjusted_count} nhiệm vụ mềm sắp tới "
+            f"(tiết kiệm ~{saved_minutes_total} phút) và giữ nguyên 100% {len(hard_habits)} Hard Habit!"
+        )
+
+    return {
+        "triggered": triggered,
+        "dry_run": dry_run,
+        "severity": severity,
+        "lookback_days": lookback_days,
+        "total_evaluated": total_evaluated,
+        "completed_count": completed_count,
+        "missed_count": missed_count,
+        "miss_rate_percent": round(miss_rate * 100, 1),
+        "reduction_percent": reduction_pct,
+        "adjusted_tasks_count": adjusted_count,
+        "protected_hard_habits_count": len(hard_habits),
+        "saved_minutes_total": saved_minutes_total,
+        "summary_message": summary_msg,
+        "adjusted_preview": adjusted_preview,
+    }

@@ -283,7 +283,7 @@ class ExtractedFactItem(BaseModel):
 class GeminiExpertTurnSchema(BaseModel):
     """Schema phản hồi của Chuyên gia AI theo trụ cột (tương thích 100% Gemini response_schema)."""
     expert_reply_markdown: str
-    discovery_stage: Literal["discovering", "ready_to_plan", "plan_generated"] = "discovering"
+    discovery_stage: Literal["discovering", "ready_to_plan", "plan_generated", "free_chat"] = "discovering"
     readiness_score: int = Field(default=40, ge=0, le=100)
     discovery_form: list[DiscoveryQuestionItem] = Field(
         default_factory=list,

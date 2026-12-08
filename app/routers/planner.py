@@ -20,6 +20,7 @@ from app.services.planner import (
     decompose_confirmed_draft_to_db,
     generate_weekly_review_commentary,
     adapt_goal_for_heavy_item,
+    auto_adjust_monthly_workload,
     inject_adhoc_project_with_rebalancing,
 )
 from app.services.capacity import check_user_capacity
@@ -144,3 +145,37 @@ def generate_ai_weekly_review(
 ):
     commentary = generate_weekly_review_commentary(payload)
     return APIResponse(data=commentary)
+
+
+@router.get("/monthly-health", response_model=APIResponse)
+def get_monthly_workload_health(
+    lookback_days: int = 30,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Kiểm tra tỷ lệ miss nhiệm vụ trong 30 ngày gần nhất (chỉ kiểm tra, chưa ghi DB)."""
+    res = auto_adjust_monthly_workload(
+        session=session,
+        user=current_user,
+        lookback_days=lookback_days,
+        dry_run=True,
+    )
+    return APIResponse(data=res)
+
+
+@router.post("/auto-adjust-monthly", response_model=APIResponse)
+def auto_adjust_monthly_workload_endpoint(
+    lookback_days: int = 30,
+    force: bool = False,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Tự động giảm khối lượng nhiệm vụ mềm sắp tới nếu miss quá nhiều trong tháng (giữ 100% Hard Habit)."""
+    res = auto_adjust_monthly_workload(
+        session=session,
+        user=current_user,
+        lookback_days=lookback_days,
+        dry_run=False,
+        force=force,
+    )
+    return APIResponse(data=res)
