@@ -1,3 +1,4 @@
+import os
 import requests
 from datetime import date
 from typing import Optional, Dict, Any, List
@@ -64,6 +65,11 @@ class APIClient:
     # ➕ MỚI: URL mở luồng đăng nhập Google trên backend
     def google_login_url(self) -> str:
         """URL mở luồng đăng nhập Google trên backend (GET /auth/google/login)."""
+        public_url = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
+        if public_url:
+            return f"{public_url}/auth/google/login"
+        if os.getenv("USE_RELATIVE_AUTH", "").lower() in ("1", "true", "yes"):
+            return "/auth/google/login"
         return f"{self.base_url}/auth/google/login"
     def register(self, user_data: Dict[str, Any]) -> Dict[str, Any]:
         if self.use_mock:
@@ -469,6 +475,11 @@ class APIClient:
         """URL backend để bắt đầu đăng nhập Google."""
         if self.use_mock:
             return "#"
+        public_url = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
+        if public_url:
+            return f"{public_url}/auth/google/login"
+        if os.getenv("USE_RELATIVE_AUTH", "").lower() in ("1", "true", "yes"):
+            return "/auth/google/login"
         return f"{self.base_url}/auth/google/login"
 
     def login_with_token(self, token: str) -> Dict[str, Any]:
